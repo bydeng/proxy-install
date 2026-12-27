@@ -23,11 +23,11 @@ grep -q '^ExecStart=/usr/local/bin/sing-box run -c /etc/singbox/config.json$' as
 grep -q 'PLATFORM="debian"' install.sh || fail "Debian platform detection"
 grep -q 'ensure_dependencies_debian' install.sh || fail "Debian dependency helper"
 
-# Mapping must contain exactly 29 groups, 29 distinct icons, and all files present.
+# Mapping must contain exactly 28 groups, 28 distinct icons, and all files present.
 mapcount=$(grep -c '"tag":' assets/yacd/group-icons.json || true)
-[ "$mapcount" = 29 ] || fail "expected 29 mapped groups, got $mapcount"
+[ "$mapcount" = 28 ] || fail "expected 28 mapped groups, got $mapcount"
 iconcount=$(grep -c '"icon":' assets/yacd/group-icons.json || true)
-[ "$iconcount" = 29 ] || fail "expected 29 icon entries, got $iconcount"
+[ "$iconcount" = 28 ] || fail "expected 28 icon entries, got $iconcount"
 for f in $(sed -n 's/.*"icon": "\([^"]*\)".*/\1/p' assets/yacd/group-icons.json); do
 	[ -s "assets/yacd/policy-icons/$f" ] || fail "missing mapped icon: $f"
 done
@@ -37,16 +37,16 @@ done
 grep -A1 '"tag": "日本自动"' assets/yacd/group-icons.json | grep -q '"icon": "JP.png"' || fail "JP mapping"
 grep -A1 '"tag": "美国自动"' assets/yacd/group-icons.json | grep -q '"icon": "US.png"' || fail "US mapping"
 grep -A1 '"tag": "Google"' assets/yacd/group-icons.json | grep -q '"icon": "Google_Search.png"' || fail "Google mapping"
-grep -A1 '"tag": "哔哩哔哩"' assets/yacd/group-icons.json | grep -q '"icon": "bilibili.png"' || fail "Bilibili mapping"
 grep -A1 '"tag": "游戏平台"' assets/yacd/group-icons.json | grep -q '"icon": "Steam.png"' || fail "game-platform icon mapping"
 if grep -q '"tag": "Steam"' assets/yacd/group-icons.json; then fail "legacy Steam group mapping must be merged into game-platform group"; fi
+if grep -q '哔哩哔哩\|bilibili' assets/yacd/group-icons.json assets/yacd/policy-icons.css; then fail "Bilibili policy-group UI must be removed"; fi
 
 # Keep both the legacy Yacd CSS-module selector and the current upstream
 # Tailwind card-header selector for every mapped group.
 legacy_count=$(grep -c '\[class\*="_cardHeader_"\] > span\[class\*="_name_"\]' assets/yacd/policy-icons.css || true)
 tailwind_count=$(grep -c '\[class\*="group/card-header"\] > span\[title=' assets/yacd/policy-icons.css || true)
-[ "$legacy_count" = 29 ] || fail "expected 29 legacy selectors, got $legacy_count"
-[ "$tailwind_count" = 29 ] || fail "expected 29 Tailwind selectors, got $tailwind_count"
+[ "$legacy_count" = 28 ] || fail "expected 28 legacy selectors, got $legacy_count"
+[ "$tailwind_count" = 28 ] || fail "expected 28 Tailwind selectors, got $tailwind_count"
 grep -q 'YACD_URL_ARCHIVE' install.sh || fail "missing Yacd update source"
 grep -q 'yacd-update)' install.sh || fail "missing yacd-update mode"
 
@@ -57,6 +57,7 @@ head -n 5 config/config.example.json | grep -q '"providers": \[\]' || fail "prov
 if grep -q 'bootstrap-direct' config/config.example.json install.sh assets/luci/main.js; then fail "bootstrap fallback must not be present"; fi
 [ -s config/config.example.json ] || fail "starter config missing"
 [ -s config/merge-template.jq ] || fail "template merge filter missing"
+if grep -q 'geosite-bilibili\|"哔哩哔哩"' config/config.example.json; then fail "dedicated Bilibili policy group/rules must be removed"; fi
 grep -q 'SINGBOX_INSTALL_API_SECRET' install.sh || fail "missing install-time API secret input"
 if grep -q 'API_SECRET.*-ge 8' install.sh; then fail "API secret length restriction must not be enforced"; fi
 if grep -q 'read_masked_tty\|stty -echo' install.sh; then fail "API secret and subscription input should remain visible"; fi

@@ -89,14 +89,6 @@
   background-repeat: no-repeat;
   background-size: 22px 22px;
 }
-#app [class*="_cardHeader_"] > span[class*="_name_"][title="哔哩哔哩"],
-#app [class*="group/card-header"] > span[title="哔哩哔哩"] {
-  padding-left: 30px;
-  background-image: url("./assets/policy-icons/bilibili.png");
-  background-position: left center;
-  background-repeat: no-repeat;
-  background-size: 22px 22px;
-}
 #app [class*="_cardHeader_"] > span[class*="_name_"][title="日本手动"],
 #app [class*="group/card-header"] > span[title="日本手动"] {
   padding-left: 30px;

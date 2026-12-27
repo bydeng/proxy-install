@@ -77,15 +77,6 @@
         "server": "fakeip"
       },
       {
-        "rule_set": "geosite-bilibili",
-        "query_type": [
-          "A",
-          "AAAA"
-        ],
-        "server": "fakeip",
-        "rewrite_ttl": 1
-      },
-      {
         "domain_suffix": [
           "steamcontent.com"
         ],
@@ -382,30 +373,6 @@
       "default": "自动选择"
     },
     {
-      "tag": "哔哩哔哩",
-      "type": "selector",
-      "outbounds": [
-        "日本手动",
-        "香港手动",
-        "台湾手动",
-        "新加坡手动",
-        "韩国手动",
-        "德国手动",
-        "美国手动",
-        "日本自动",
-        "香港自动",
-        "台湾自动",
-        "新加坡自动",
-        "韩国自动",
-        "德国自动",
-        "美国自动",
-        "手动选择",
-        "自动选择",
-        "直连"
-      ],
-      "default": "直连"
-    },
-    {
       "tag": "日本手动",
       "providers": [],
       "include": "日本|JP|东京|大阪|🇯🇵",
@@ -557,7 +524,6 @@
         "Apple",
         "Telegram",
         "游戏平台",
-        "哔哩哔哩",
         "日本手动",
         "香港手动",
         "台湾手动",
@@ -774,10 +740,6 @@
         "outbound": "Telegram"
       },
       {
-        "rule_set": "geosite-bilibili",
-        "outbound": "哔哩哔哩"
-      },
-      {
         "rule_set": "geosite-geolocation-!cn",
         "outbound": "默认代理"
       },
@@ -816,7 +778,6 @@
           "geosite-apple",
           "geosite-apple@cn",
           "geosite-telegram",
-          "geosite-bilibili",
           "geosite-geolocation-!cn",
           "geosite-cn",
           "geosite-private",

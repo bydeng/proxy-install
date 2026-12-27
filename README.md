@@ -180,7 +180,7 @@ sh install.sh update-template
 
 ## 游戏平台分流（游戏平台策略组）
 
-原 Steam 单选组已升级为 **游戏平台** 组（仍是 29 个策略组、29 个图标，避免保留重叠的旧入口）。旧 `Steam` 策略组已移除；但 Steam 专用的 `geosite-steam@cn`（国内 CDN/站点，直连）与 `geosite-steam`（其余 Steam 域名，走 `游戏平台`）两条规则、规则缓存及规则清单条目继续保留。`游戏平台` 包含 16 个地区手动/自动及“手动选择/自动选择”选项，并额外提供 **直连**；默认选择 **自动选择**，最终出口仍由所选子策略组决定。
+原 Steam 单选组已升级为 **游戏平台** 组（当前为 28 个策略组、28 个图标，避免保留重叠的旧入口）。旧 `Steam` 策略组已移除；但 Steam 专用的 `geosite-steam@cn`（国内 CDN/站点，直连）与 `geosite-steam`（其余 Steam 域名，走 `游戏平台`）两条规则、规则缓存及规则清单条目继续保留。`游戏平台` 包含 16 个地区手动/自动及“手动选择/自动选择”选项，并额外提供 **直连**；默认选择 **自动选择**，最终出口仍由所选子策略组决定。
 
 `GLOBAL` 中的旧 `Steam` 入口同步替换为 `游戏平台`。游戏规则位于 `geosite-private` 之后、AI / Microsoft 等其他功能规则之前，因此 Xbox 等与 Microsoft 重叠的游戏域名会先进入游戏分流。
 
@@ -219,9 +219,21 @@ sh install.sh update-template
 
 实测的“403/404/400”来自对 CDN 根路径执行 `HEAD` 的响应，代表服务器已通过直连收到请求；真正的资源路径由客户端携带授权/对象名访问。规则配置采用官方分类一个规则集，不在本项目中维护几百条 Steam/CDN 域名缓存。
 
+### 移除哔哩哔哩专用分流
+
+哔哩哔哩不再有专用策略组、路由规则或 FakeIP 特殊处理，恢复普通国内流量路径：
+
+- 从 `outbounds` 删除 `哔哩哔哩` selector，并从 `GLOBAL` 候选中删除对应入口
+- 删除 `geosite-bilibili → 哔哩哔哩` 路由规则
+- 删除 DNS 中 `geosite-bilibili → fakeip (rewrite_ttl: 1)` 规则
+- 从 geosite 规则集标签、清单和缓存中删除 `geosite-bilibili`
+- 从 Yacd 图标映射、CSS 和本地资源中删除 `bilibili.png`
+
+现在哔哩哔哩域名由通用 `geosite-cn`/国内 DNS 与 `geoip-cn`/默认分流处理，解析真实 IP、国内直连；不再单独指定 FakeIP 或强制走专用选择组。策略组和图标总数由 29 降为 **28**。游戏分类 `geosite-category-games-cn` 里包含的 `bilibili-game` 属于国内游戏平台分类，不是原来的哔哩哔哩视频策略组。
+
 ## Debian / Ubuntu 支持
 
-Debian、Ubuntu 的 `full` 模式使用同一套 sing-box reF1nd 二进制、相同的 `/etc/singbox` 配置结构和 29 组 Yacd 图标，但初始化方式改为 systemd：
+Debian、Ubuntu 的 `full` 模式使用同一套 sing-box reF1nd 二进制、相同的 `/etc/singbox` 配置结构和 28 组 Yacd 图标，但初始化方式改为 systemd：
 
 | 项目 | Debian / Ubuntu |
 |---|---|
@@ -275,7 +287,7 @@ tar -czf singbox-install-private.tar.gz -C /etc/singbox .
 
 脚本会从脱敏模板自动生成一个**待导入订阅的初始 `/etc/singbox/config.json`**：
 
-- 保留 29 个策略组、rules、DNS/FakeIP、分流等完整结构
+- 保留 28 个策略组、rules、DNS/FakeIP、分流等完整结构
 - 删除真实订阅与 providers 配置：`providers: []`，各组原来的 `providers` 引用保留为空数组，便于 LuCI 继续追加
 - **不存在直连回退或隐藏 outbound**；没有订阅时配置只是结构完整，不会自动启动
 - 安装时提示输入 API secret（任意非空字符、输入会显示以便核对，不做长度/字符种类限制），同一个值写入 `services[].secret` 和 `experimental.clash_api.secret`
@@ -288,7 +300,7 @@ tar -czf singbox-install-private.tar.gz -C /etc/singbox .
 - **Debian / Ubuntu**：`full` 在全新安装时提示输入订阅 URL（必填，留空会重试，三次无效则中止并回滚）。输入后自动创建 tag 为 `sub` 的 provider，再执行 `sing-box check`、启用并启动服务。
 - Debian/Ubuntu 非交互安装可用 `SINGBOX_INSTALL_SUBSCRIPTION_URL` 提供 URL；使用 `--config` 完整私有配置包时不再提示订阅和 API secret。
 
-初始配置的 29 组策略、所有地区手动/自动组、功能组、哔哩哔哩分流与 FakeIP、GLOBAL 排序全部保留。真实订阅 URL、token、API secret 永远不会进入公开仓库。
+初始配置的 28 组策略、所有地区手动/自动组、功能组、GLOBAL 排序全部保留。真实订阅 URL、token、API secret 永远不会进入公开仓库。
 
 `config.json` 的顶层字段顺序以 `providers` 开头，便于打开配置后直接看到/编辑订阅列表。已有配置若 `providers` 不在最前，全量安装会仅调整 JSON 键顺序并原子写回；配置内容、行为、策略组和缓存不变。
 
@@ -389,7 +401,7 @@ sh install.sh yacd-update
 - 从 `https://codeload.github.com/MetaCubeX/Yacd/tar.gz/refs/heads/gh-pages` 下载上游最新已构建静态前端（直连失败时沿用镜像回退）
 - 先完整备份现有 `/etc/singbox/ui` 到 `/root/singbox-install-backups/`
 - 用上游构建替换 Yacd 根文件与 `assets/`，保留单独的 `/etc/singbox/ui/metacubexd/`
-- 自动重新注入 29 个策略组图标，并重算 `sw.js` 的 `index.html` revision
+- 自动重新注入 28 个策略组图标，并重算 `sw.js` 的 `index.html` revision
 - **不修改** sing-box 二进制、`config.json`、`sub.json` 等缓存，不停止或重启 sing-box
 - 任一步失败（下载、解压、结构检查、图标注入）自动回滚整个 `ui` 目录
 
@@ -416,12 +428,11 @@ sh install.sh yacd
 
 直接运行 `sh install.sh yacd-update` 可升级并自动恢复图标；如果只是手动替换了 Yacd 导致图标消失，再跑一次 `sh install.sh yacd` 即可恢复。
 
-策略组→图标严格映射见 [`assets/yacd/group-icons.json`](assets/yacd/group-icons.json)。29 个组、29 个图标：
+策略组→图标严格映射见 [`assets/yacd/group-icons.json`](assets/yacd/group-icons.json)。28 个组、28 个图标：
 
 - 手动地区组：真实国旗 `Japan.png`、`Hong_Kong.png`、`Taiwan.png`、`Singapore.png`、`Korea.png`、`Germany.png`、`United_States.png`
 - 自动地区组（URLTest）：代码徽章 `JP.png`、`HK.png`、`TW.png`、`SG.png`、`KR.png`、`DE.png`、`US.png`
 - Google：`Google_Search.png`（多色 G）
-- 哔哩哔哩：`bilibili.png`
 - 游戏平台：沿用本地 `Steam.png` 游戏图标
 - 其他：见映射 JSON
 
@@ -509,7 +520,7 @@ B=/root/singbox-install-backups/<时间戳-PID>
 
 - 已实际下载 reF1nd `1.14.6-reF1nd` 的 arm64/amd64 release 资产，压缩包 SHA256 与 GitHub digest 一致；arm64 二进制已运行验证，amd64 解压后的 ELF 头为 x86-64
 - 已在 OpenWrt 25.12.2 aarch64 实机验证现有部署的 LuCI、Yacd 图标注入模式及全量脚本幂等安装
-- 已在 OpenWrt 25.12.2 aarch64 实测 `yacd-update`：更新到 `MetaCubeX/Yacd` 上游 gh-pages 最新构建，新版 Tailwind DOM 中 29 个图标全部生效，`metacubexd` 保留，配置哈希与 sing-box PID 不变；连续运行 hash 稳定
+- 已在 OpenWrt 25.12.2 aarch64 实测 `yacd-update`：更新到 `MetaCubeX/Yacd` 上游 gh-pages 最新构建，新版 Tailwind DOM 中 28 个图标全部生效，`metacubexd` 保留，配置哈希与 sing-box PID 不变；连续运行 hash 稳定
 - 已在 OpenWrt aarch64 实机验证初始配置生成函数：安装时输入的 API secret 同时写入两个 API、无占位符、无 providers、30 个 outbounds、`sing-box check` 通过；模拟订阅 URL 导入后 provider 为 `sub`、16 个策略组引用正确且不存在任何 bootstrap 直连回退
 - 已在 OpenWrt aarch64 实机临时增加第二个 LAN 地址 `192.168.253.1/24` 并重启 sing-box：`inet4_local_address_set` 自动同时包含原 LAN、WAN 和第二个网段，入口链没有 `iifname "br-lan"` 单接口限制；删除地址并重启后第二网段自动从集合移除，配置哈希始终不变
 - 已在 OpenWrt aarch64 实机验证规则更新器：20 个 remote 规则下载到 `/tmp` 后整体验证通过并迁移为 local；第二次运行继续原子更新且配置哈希/PID 不变；人为让一个下载失败时 live 规则哈希、配置和 PID 全部不变
