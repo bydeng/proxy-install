@@ -9,14 +9,20 @@ SB=/usr/local/bin/sing-box
 CONFIG=/etc/singbox/config.json
 RULES_DIR=/etc/singbox/rules
 MANIFEST=/etc/singbox/rules.sources.json
-LOCK_DIR=/tmp/singbox-install-rules.lock
+LOCK_DIR=/tmp/proxy-install-rules.lock
 WORK=""
 STAGE=""
 LOCK_HELD=0
 GITHUB_PROXY_PREFIX=""
-if [ "${SINGBOX_INSTALL_GITHUB_PROXY+x}" = x ]; then
+if [ "${PROXY_INSTALL_GITHUB_PROXY+x}" = x ]; then
+	GITHUB_PROXY_PREFIX="$PROXY_INSTALL_GITHUB_PROXY"
+elif [ "${SINGBOX_INSTALL_GITHUB_PROXY+x}" = x ]; then
+	# Compatibility alias from the earlier project name.
 	GITHUB_PROXY_PREFIX="$SINGBOX_INSTALL_GITHUB_PROXY"
+elif [ -r /etc/proxy-install/github-proxy ]; then
+	IFS= read -r GITHUB_PROXY_PREFIX < /etc/proxy-install/github-proxy || true
 elif [ -r /etc/singbox-install/github-proxy ]; then
+	# Legacy state directory from the earlier project name.
 	IFS= read -r GITHUB_PROXY_PREFIX < /etc/singbox-install/github-proxy || true
 fi
 if [ -n "$GITHUB_PROXY_PREFIX" ]; then
@@ -127,7 +133,7 @@ command -v jq >/dev/null 2>&1 || die "jq not found"
 command -v awk >/dev/null 2>&1 || die "awk not found"
 [ -x "$SB" ] || die "sing-box binary not found"
 [ -f "$CONFIG" ] || die "config.json not found"
-WORK="/tmp/singbox-install-rules.$$"
+WORK="/tmp/proxy-install-rules.$$"
 rm -rf "$WORK"
 mkdir -p "$WORK/downloads" || die "cannot create /tmp work directory"
 

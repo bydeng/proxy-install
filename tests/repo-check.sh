@@ -10,14 +10,15 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 [ -f assets/yacd/policy-icons.css ] || fail "policy-icons.css missing"
 [ -f assets/systemd/sing-box.service ] || fail "systemd unit missing"
 [ -f assets/systemd/singbox-wait-wan ] || fail "systemd WAN wait helper missing"
-[ -f assets/debian/singbox-install-backup.cron ] || fail "Debian cron file missing"
-[ -f assets/rules/singbox-install-update-rules ] || fail "rule updater missing"
-[ ! -e assets/debian/singbox-install-rules.cron ] || fail "rule-update cron asset must not exist"
+[ -f assets/debian/proxy-install-backup.cron ] || fail "Debian cron file missing"
+[ -f assets/rules/proxy-install-update-rules ] || fail "rule updater missing"
+[ ! -e assets/debian/proxy-install-rules.cron ] || fail "rule-update cron asset must not exist"
+[ ! -e assets/debian/singbox-install-rules.cron ] || fail "legacy rule-update cron asset must not exist"
 
 # Syntax checks (ash is enough for install.sh).
 sh -n install.sh || fail "install.sh syntax"
 sh -n assets/systemd/singbox-wait-wan || fail "WAN wait helper syntax"
-sh -n assets/rules/singbox-install-update-rules || fail "rule updater syntax"
+sh -n assets/rules/proxy-install-update-rules || fail "rule updater syntax"
 bash -n assets/backup/backup.sh || fail "backup script syntax"
 grep -q '^ExecStart=/usr/local/bin/sing-box run -c /etc/singbox/config.json$' assets/systemd/sing-box.service || fail "systemd ExecStart"
 grep -q 'PLATFORM="debian"' install.sh || fail "Debian platform detection"
@@ -58,7 +59,7 @@ if grep -q 'bootstrap-direct' config/config.example.json install.sh assets/luci/
 [ -s config/config.example.json ] || fail "starter config missing"
 [ -s config/merge-template.jq ] || fail "template merge filter missing"
 if grep -q 'geosite-bilibili\|"哔哩哔哩"' config/config.example.json; then fail "dedicated Bilibili policy group/rules must be removed"; fi
-grep -q 'SINGBOX_INSTALL_API_SECRET' install.sh || fail "missing install-time API secret input"
+grep -q 'PROXY_INSTALL_API_SECRET' install.sh || fail "missing install-time API secret input"
 if grep -q 'API_SECRET.*-ge 8' install.sh; then fail "API secret length restriction must not be enforced"; fi
 if grep -q 'read_masked_tty\|stty -echo' install.sh; then fail "API secret and subscription input should remain visible"; fi
 grep -q 'WAIT_FOR_SUBSCRIPTION=1' install.sh || fail "missing manual-start state for fresh OpenWrt"
@@ -101,17 +102,19 @@ grep -q '^net.ipv6.conf.default.forwarding = 1$' assets/sysctl/99-singbox.conf |
 # Rule-set maintenance is manual-only: keep safe /tmp download + validation,
 # but do not install or retain a scheduled rule-update task.
 if grep -q '^0 5 \* \* \* ' install.sh assets/debian/*.cron; then fail "scheduled rule-update cron must be removed"; fi
-grep -q 'cron.d/singbox-install-rules' install.sh || fail "installer must clean previously scheduled rule cron"
-grep -q 'WORK="/tmp/singbox-install-rules.\$\$"' assets/rules/singbox-install-update-rules || fail "rule downloads must use /tmp"
-grep -q 'candidate sing-box check failed' assets/rules/singbox-install-update-rules || fail "rule candidate validation missing"
-grep -q 'RULES_UPDATER=' install.sh || fail "rule updater install path missing"
+grep -q 'cron.d/proxy-install-rules' install.sh || fail "installer must clean previously scheduled rule cron"
+grep -q '/etc/cron.d/singbox-install-rules' install.sh || fail "installer must clean legacy singbox-install rule cron"
+grep -q '/etc/cron.d/singbox-install-backup' install.sh || fail "installer must clean legacy singbox-install backup cron"
+grep -q 'WORK="/tmp/proxy-install-rules.\$\$"' assets/rules/proxy-install-update-rules || fail "rule downloads must use /tmp"
+grep -q 'candidate sing-box check failed' assets/rules/proxy-install-update-rules || fail "rule candidate validation missing"
+grep -q 'RULES_UPDATER="/usr/libexec/proxy-install-update-rules"' install.sh || fail "rule updater install path missing"
 grep -q '手动更新规则集' install.sh || fail "interactive menu rule-update option missing"
 grep -q 'rules) do_rules_update' install.sh || fail "rules mode dispatch missing"
 grep -q '添加代理' install.sh || fail "interactive menu GitHub proxy option missing"
 grep -q 'PROXY_DEFAULT_1="https://github.ddyb.cc/"' install.sh || fail "default GitHub proxy 1 missing"
 grep -q 'PROXY_DEFAULT_2="https://ghp.ddyb.cc/"' install.sh || fail "default GitHub proxy 2 missing"
 grep -q 'manage_proxy' install.sh || fail "proxy menu handler missing"
-grep -q 'GITHUB_PROXY_PREFIX' assets/rules/singbox-install-update-rules || fail "rule updater must honor selected GitHub proxy"
+grep -q 'GITHUB_PROXY_PREFIX' assets/rules/proxy-install-update-rules || fail "rule updater must honor selected GitHub proxy"
 grep -q 'github_proxy_download_target' install.sh || fail "codeload-to-github archive proxy rewrite missing"
 grep -q 'MODE=sub-add' install.sh || fail "interactive menu add-subscription option missing"
 grep -q 'MODE=sub-del' install.sh || fail "interactive menu delete-subscription option missing"
@@ -128,7 +131,16 @@ grep -q 'cleanup_removed_template_rules' install.sh || fail "obsolete template r
 # Bootstrap downloads must be bounded and prefer the mirror to avoid an
 # indefinite "downloading from GitHub" state on constrained networks.
 grep -q 'timeout "$max_time" uclient-fetch' install.sh || fail "download hard timeout missing"
-grep -q 'fetch_with_mirror "$REPO_URL_ARCHIVE" "$tmp/repo.tar.gz" "singbox-install 源码" 60 1' install.sh || fail "bootstrap mirror-first download missing"
+grep -q 'fetch_with_mirror "$REPO_URL_ARCHIVE" "$tmp/repo.tar.gz" "proxy-install 源码" 60 1' install.sh || fail "bootstrap mirror-first download missing"
+
+# Project rename: proxy-install is canonical, legacy names are kept only as
+# compatibility aliases and migration/cleanup paths.
+grep -q 'bydeng/proxy-install' install.sh || fail "default repository slug must be bydeng/proxy-install"
+grep -q 'Documentation=https://github.com/bydeng/proxy-install' assets/systemd/sing-box.service || fail "systemd documentation URL must use proxy-install"
+grep -q 'PROXY_INSTALL_MODE:-${SINGBOX_INSTALL_MODE:-${OP_SINGBOX_MODE' install.sh || fail "legacy env aliases must be accepted"
+grep -q 'LEGACY_RULES_UPDATERS="/usr/libexec/singbox-install-update-rules /usr/libexec/op-singbox-update-rules"' install.sh || fail "legacy updater cleanup must cover both old names"
+if grep -q 'raw.githubusercontent.com/bydeng/singbox-install' install.sh README.md; then fail "stale repository URL in quick start"; fi
+grep -q '^# proxy-install' assets/debian/proxy-install-backup.cron || fail "Debian cron header must use proxy-install"
 
 # A private config or cache must never be present.
 for forbidden in config/config.json config/sub.json config/xbsj.json config/cache.db; do

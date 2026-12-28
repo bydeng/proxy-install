@@ -1,6 +1,7 @@
 # Never commit private runtime data / credentials
 /private/
 *.private.tar.gz
+proxy-install-private*.tar.gz
 singbox-install-private*.tar.gz
 config/config.json
 config/sub.json

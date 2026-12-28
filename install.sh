@@ -1,11 +1,11 @@
 #!/bin/sh
-# singbox-install installer - OpenWrt 25.x / x86_64 and aarch64 / sing-box reF1nd
+# proxy-install installer - OpenWrt 25.x / x86_64 and aarch64 / sing-box reF1nd
 # BusyBox ash compatible.
 set -eu
 
 VERSION_DEFAULT="1.14.6-reF1nd"
-REPO_SLUG="${SINGBOX_INSTALL_REPO:-${OP_SINGBOX_REPO:-bydeng/singbox-install}}"
-REPO_BRANCH="${SINGBOX_INSTALL_BRANCH:-${OP_SINGBOX_BRANCH:-main}}"
+REPO_SLUG="${PROXY_INSTALL_REPO:-${SINGBOX_INSTALL_REPO:-${OP_SINGBOX_REPO:-bydeng/proxy-install}}}"
+REPO_BRANCH="${PROXY_INSTALL_BRANCH:-${SINGBOX_INSTALL_BRANCH:-${OP_SINGBOX_BRANCH:-main}}}"
 REPO_URL_ARCHIVE="https://codeload.github.com/${REPO_SLUG}/tar.gz/refs/heads/${REPO_BRANCH}"
 RELEASE_REPO="reF1nd/sing-box-releases"
 YACD_REPO="${OP_YACD_REPO:-MetaCubeX/Yacd}"
@@ -19,23 +19,31 @@ SB_BIN="/usr/local/bin/sing-box"
 SB_INIT="/etc/init.d/sing-box"
 LUCI_BASE="/www/luci-static/resources/view/singbox"
 LUCI_CTL="/usr/libexec/singbox-ctl"
-RULES_UPDATER="/usr/libexec/singbox-install-update-rules"
+RULES_UPDATER="/usr/libexec/proxy-install-update-rules"
 LUCI_MENU="/usr/share/luci/menu.d/luci-app-singbox.json"
 LUCI_ACL="/usr/share/rpcd/acl.d/luci-app-singbox.json"
-BACKUP_ROOT="/root/singbox-install-backups"
-# Compatibility paths from the earlier repository name. They are only read
-# for migration/cleanup and are never used for new installs.
-LEGACY_RULES_UPDATER="/usr/libexec/op-singbox-update-rules"
-PROXY_STATE_DIR="/etc/singbox-install"
+BACKUP_ROOT="/root/proxy-install-backups"
+# Compatibility paths from the earlier repository names (singbox-install and
+# op-singbox). They are only read for migration/cleanup and are never used for
+# new installs.
+LEGACY_RULES_UPDATERS="/usr/libexec/singbox-install-update-rules /usr/libexec/op-singbox-update-rules"
+PROXY_STATE_DIR="/etc/proxy-install"
+LEGACY_PROXY_STATE_DIR="/etc/singbox-install"
 PROXY_SELECTED_FILE="$PROXY_STATE_DIR/github-proxy"
 PROXY_CUSTOM_FILE="$PROXY_STATE_DIR/github-proxies.list"
+LEGACY_PROXY_SELECTED_FILE="$LEGACY_PROXY_STATE_DIR/github-proxy"
+LEGACY_PROXY_CUSTOM_FILE="$LEGACY_PROXY_STATE_DIR/github-proxies.list"
 PROXY_DEFAULT_1="https://github.ddyb.cc/"
 PROXY_DEFAULT_2="https://ghp.ddyb.cc/"
 PROXY_PREFIX=""
-if [ "${SINGBOX_INSTALL_GITHUB_PROXY+x}" = x ]; then
+if [ "${PROXY_INSTALL_GITHUB_PROXY+x}" = x ]; then
+	PROXY_PREFIX="$PROXY_INSTALL_GITHUB_PROXY"
+elif [ "${SINGBOX_INSTALL_GITHUB_PROXY+x}" = x ]; then
 	PROXY_PREFIX="$SINGBOX_INSTALL_GITHUB_PROXY"
 elif [ -r "$PROXY_SELECTED_FILE" ]; then
 	IFS= read -r PROXY_PREFIX < "$PROXY_SELECTED_FILE" || true
+elif [ -r "$LEGACY_PROXY_SELECTED_FILE" ]; then
+	IFS= read -r PROXY_PREFIX < "$LEGACY_PROXY_SELECTED_FILE" || true
 fi
 if [ -n "$PROXY_PREFIX" ]; then
 	case "$PROXY_PREFIX" in
@@ -49,9 +57,9 @@ if [ -n "$PROXY_PREFIX" ]; then
 	esac
 fi
 
-MODE="${SINGBOX_INSTALL_MODE:-${OP_SINGBOX_MODE:-}}"
+MODE="${PROXY_INSTALL_MODE:-${SINGBOX_INSTALL_MODE:-${OP_SINGBOX_MODE:-}}}"
 SINGBOX_VERSION="${SINGBOX_VERSION:-$VERSION_DEFAULT}"
-CONFIG_PACKAGE="${SINGBOX_INSTALL_CONFIG:-${OP_SINGBOX_CONFIG:-}}"
+CONFIG_PACKAGE="${PROXY_INSTALL_CONFIG:-${SINGBOX_INSTALL_CONFIG:-${OP_SINGBOX_CONFIG:-}}}"
 CONFIG_DEPLOYED=0
 WAIT_FOR_SUBSCRIPTION=0
 API_SECRET=""
@@ -65,12 +73,12 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ASSET_DIR="$SCRIPT_DIR/assets"
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
-warn() { printf '\033[1;33m[singbox-install] WARNING:\033[0m %s\n' "$*" >&2; }
-die()  { printf '\033[1;31m[singbox-install] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+warn() { printf '\033[1;33m[proxy-install] WARNING:\033[0m %s\n' "$*" >&2; }
+die()  { printf '\033[1;31m[proxy-install] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
 	cat <<'EOF'
-singbox-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键安装器
+proxy-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键安装器
 
 用法:
   sh install.sh                 交互式选择模式
@@ -92,26 +100,26 @@ singbox-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键
   --help                        显示本帮助
 
 环境变量:
-  SINGBOX_INSTALL_MODE=full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update
+  PROXY_INSTALL_MODE=full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update
                                 适合 wget|sh 管道方式（非交互）
-  SINGBOX_INSTALL_CONFIG=<路径>      等同 --config
-  SINGBOX_INSTALL_API_SECRET=<值>    全新配置的 API secret（任意非空值；也可交互输入）
-  SINGBOX_INSTALL_SUBSCRIPTION_URL=<URL>
+  PROXY_INSTALL_CONFIG=<路径>      等同 --config
+  PROXY_INSTALL_API_SECRET=<值>    全新配置的 API secret（任意非空值；也可交互输入）
+  PROXY_INSTALL_SUBSCRIPTION_URL=<URL>
                                 Debian/Ubuntu 全新安装必填订阅地址（也可交互输入）
-  SINGBOX_INSTALL_SUB_TAG=<标签>  添加/删除订阅时非交互指定 provider 标签
+  PROXY_INSTALL_SUB_TAG=<标签>  添加/删除订阅时非交互指定 provider 标签
   SINGBOX_VERSION=<版本>        等同 --version
   SINGBOX_SHA256=<sha256>       非默认版本时提供对应 .tar.gz 的 SHA256
-  SINGBOX_INSTALL_REPO=<owner/repo>  仓库位置覆盖（默认 bydeng/singbox-install）
-  SINGBOX_INSTALL_GITHUB_PROXY=<前缀> 临时覆盖已选 GitHub 加速代理（空字符串=禁用）
+  PROXY_INSTALL_REPO=<owner/repo>  仓库位置覆盖（默认 bydeng/proxy-install）
+  PROXY_INSTALL_GITHUB_PROXY=<前缀> 临时覆盖已选 GitHub 加速代理（空字符串=禁用）
   OP_YACD_REPO=<owner/repo>     Yacd 上游（默认 MetaCubeX/Yacd）
   OP_YACD_REF=<分支/标签>       Yacd 上游构建（默认 gh-pages）
-  旧版 OP_SINGBOX_* 环境变量仍作为兼容别名接受。
+  旧名 SINGBOX_INSTALL_* 与 OP_SINGBOX_* 环境变量仍作为兼容别名接受。
 
 支持: OpenWrt/ImmortalWrt 25.x、Debian、Ubuntu；uname -m = x86_64 或 aarch64。
       OpenWrt 使用 procd + LuCI；Debian/Ubuntu 使用 systemd + Yacd（无原生 LuCI）。
 必须以 root 在目标路由器本地运行。推荐先保存脚本再运行：
-  wget -O /tmp/singbox-install.sh https://raw.githubusercontent.com/bydeng/singbox-install/main/install.sh
-  sh /tmp/singbox-install.sh
+  wget -O /tmp/proxy-install.sh https://raw.githubusercontent.com/bydeng/proxy-install/main/install.sh
+  sh /tmp/proxy-install.sh
 EOF
 }
 
@@ -145,7 +153,10 @@ fetch_with_mirror() {
 	# fetch_with_mirror <url> <destination> [label] [max-seconds] [prefer-mirror:0|1]
 	local url="$1" dest="$2" label="${3:-下载内容}" max_time="${4:-300}" prefer_mirror="${5:-0}"
 	local mirror_prefix
-	if [ "${SINGBOX_INSTALL_MIRROR+x}" = x ]; then
+	if [ "${PROXY_INSTALL_MIRROR+x}" = x ]; then
+		mirror_prefix="$PROXY_INSTALL_MIRROR"
+	elif [ "${SINGBOX_INSTALL_MIRROR+x}" = x ]; then
+		# Compatibility alias from the earlier project name.
 		mirror_prefix="$SINGBOX_INSTALL_MIRROR"
 	else
 		mirror_prefix="${OP_SINGBOX_MIRROR-https://gh-proxy.com/}"
@@ -221,20 +232,20 @@ parse_args() {
 
 bootstrap_if_needed() {
 	[ -f "$ASSET_DIR/init/sing-box.init" ] && return 0
-	[ "${SINGBOX_INSTALL_BOOTSTRAPPED:-0}" = "1" ] && die "安装资源缺失：$ASSET_DIR"
+	[ "${PROXY_INSTALL_BOOTSTRAPPED:-${SINGBOX_INSTALL_BOOTSTRAPPED:-0}}" = "1" ] && die "安装资源缺失：$ASSET_DIR"
 	command -v tar >/dev/null 2>&1 || die "缺少 tar"
-	local tmp="/tmp/singbox-install-bootstrap.$$"
+	local tmp="/tmp/proxy-install-bootstrap.$$"
 	rm -rf "$tmp"
 	mkdir -p "$tmp" || die "无法创建临时目录"
 	say "未检测到本地资源，下载 ${REPO_SLUG}（${REPO_BRANCH}）源码包（约 13 MB）"
-	if ! fetch_with_mirror "$REPO_URL_ARCHIVE" "$tmp/repo.tar.gz" "singbox-install 源码" 60 1; then
+	if ! fetch_with_mirror "$REPO_URL_ARCHIVE" "$tmp/repo.tar.gz" "proxy-install 源码" 60 1; then
 		rm -rf "$tmp"
-		die "下载 singbox-install 资源失败，请检查网络或改用 git clone"
+		die "下载 proxy-install 资源失败，请检查网络或改用 git clone"
 	fi
 	say "资源包下载完成，正在解压..."
 	if ! tar -xzf "$tmp/repo.tar.gz" -C "$tmp"; then
 		rm -rf "$tmp"
-		die "解压 singbox-install 资源失败"
+		die "解压 proxy-install 资源失败"
 	fi
 	local top
 	top=$(tar -tzf "$tmp/repo.tar.gz" | head -n 1 | cut -d/ -f1)
@@ -242,15 +253,15 @@ bootstrap_if_needed() {
 	say "资源准备完成，启动安装/更新流程..."
 	if [ $# -gt 0 ]; then
 		# Positional options (including a positional mode) are parsed by the
-		# child itself. Do not also inject SINGBOX_INSTALL_MODE here, otherwise
+		# child itself. Do not also inject PROXY_INSTALL_MODE here, otherwise
 		# the child sees the same mode twice and rejects it as duplicate.
 		# An environment-supplied mode is already inherited by the child.
-		SINGBOX_INSTALL_BOOTSTRAPPED=1 SINGBOX_INSTALL_REPO="$REPO_SLUG" SINGBOX_INSTALL_BRANCH="$REPO_BRANCH" \
+		PROXY_INSTALL_BOOTSTRAPPED=1 PROXY_INSTALL_REPO="$REPO_SLUG" PROXY_INSTALL_BRANCH="$REPO_BRANCH" \
 			sh "$tmp/$top/install.sh" "$@"
 	else
-		# Interactive menu choices and SINGBOX_INSTALL_MODE=... have no
+		# Interactive menu choices and PROXY_INSTALL_MODE=... have no
 		# positional arguments, so pass the resolved mode explicitly.
-		SINGBOX_INSTALL_BOOTSTRAPPED=1 SINGBOX_INSTALL_REPO="$REPO_SLUG" SINGBOX_INSTALL_BRANCH="$REPO_BRANCH" SINGBOX_INSTALL_MODE="$MODE" \
+		PROXY_INSTALL_BOOTSTRAPPED=1 PROXY_INSTALL_REPO="$REPO_SLUG" PROXY_INSTALL_BRANCH="$REPO_BRANCH" PROXY_INSTALL_MODE="$MODE" \
 			sh "$tmp/$top/install.sh"
 	fi
 	local rc=$?
@@ -281,7 +292,7 @@ choose_mode() {
 	fi
 	printf '\n'
 	printf '\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
-	printf '  \033[1;37msingbox-install\033[0m  ·  sing-box 管理菜单\n'
+	printf '  \033[1;37mproxy-install\033[0m  ·  sing-box 管理菜单\n'
 	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
 	printf '  \033[1;36m安装与更新\033[0m\n'
 	printf '   \033[1;32m1\033[0m  全量安装 / 更新       sing-box · 配置 · 服务 · 面板\n'
@@ -319,6 +330,11 @@ choose_mode() {
 	esac
 }
 
+clear_proxy_env_override() {
+	unset PROXY_INSTALL_GITHUB_PROXY 2>/dev/null || true
+	unset SINGBOX_INSTALL_GITHUB_PROXY 2>/dev/null || true
+}
+
 save_proxy_selection() {
 	mkdir -p "$PROXY_STATE_DIR" || die "无法创建代理配置目录：$PROXY_STATE_DIR"
 	chmod 0700 "$PROXY_STATE_DIR" || die "无法设置代理配置目录权限"
@@ -336,9 +352,13 @@ manage_proxy() {
 	fi
 	mkdir -p "$PROXY_STATE_DIR" || die "无法创建代理配置目录：$PROXY_STATE_DIR"
 	chmod 0700 "$PROXY_STATE_DIR"
+	if [ ! -f "$PROXY_CUSTOM_FILE" ] && [ -r "$LEGACY_PROXY_CUSTOM_FILE" ]; then
+		# Migrate the custom proxy list from the earlier state directory.
+		cp "$LEGACY_PROXY_CUSTOM_FILE" "$PROXY_CUSTOM_FILE" 2>/dev/null || true
+	fi
 	[ -f "$PROXY_CUSTOM_FILE" ] || : > "$PROXY_CUSTOM_FILE"
 	chmod 0600 "$PROXY_CUSTOM_FILE"
-	local list="/tmp/singbox-install-proxy-list.$$" choice custom selected i p mark=0
+	local list="/tmp/proxy-install-proxy-list.$$" choice custom selected i p mark=0
 	for i in 1 2 3 4 5 6 7 8 9 10; do
 		rm -f "$list"
 		{
@@ -371,7 +391,7 @@ manage_proxy() {
 		printf '    \033[1;32ma\033[0m) 添加自定义代理地址\n' > /dev/tty
 		printf '    \033[1;32mc\033[0m) 清除 / 不使用加速代理\n' > /dev/tty
 		printf '    \033[1;32m0\033[0m) 返回主菜单\n' > /dev/tty
-		printf '\n  \033[2m环境变量 SINGBOX_INSTALL_GITHUB_PROXY 可临时覆盖当前选择\033[0m\n' > /dev/tty
+		printf '\n  \033[2m环境变量 PROXY_INSTALL_GITHUB_PROXY 可临时覆盖当前选择\033[0m\n' > /dev/tty
 		printf '  请选择: ' > /dev/tty
 		choice=""
 		IFS= read -r choice < /dev/tty || choice=""
@@ -399,7 +419,7 @@ manage_proxy() {
 					if ! grep -Fxq "$custom" "$list"; then
 						printf '%s\n' "$custom" >> "$PROXY_CUSTOM_FILE" || die "保存自定义代理失败"
 					fi
-					unset SINGBOX_INSTALL_GITHUB_PROXY 2>/dev/null || true
+					clear_proxy_env_override
 					save_proxy_selection "$custom"
 					PROXY_PREFIX="$custom"
 					rm -f "$list"
@@ -408,8 +428,8 @@ manage_proxy() {
 				fi
 				;;
 			c|C)
-				unset SINGBOX_INSTALL_GITHUB_PROXY 2>/dev/null || true
-				rm -f "$PROXY_SELECTED_FILE"
+				clear_proxy_env_override
+				rm -f "$PROXY_SELECTED_FILE" "$LEGACY_PROXY_SELECTED_FILE"
 				PROXY_PREFIX=""
 				rm -f "$list"
 				say "已清除 GitHub 加速代理选择；之后的下载使用默认策略"
@@ -419,7 +439,7 @@ manage_proxy() {
 			*)
 				if [ "$choice" -ge 1 ] && [ "$choice" -le "$i" ]; then
 					selected=$(sed -n "${choice}p" "$list")
-					unset SINGBOX_INSTALL_GITHUB_PROXY 2>/dev/null || true
+					clear_proxy_env_override
 					save_proxy_selection "$selected"
 					PROXY_PREFIX="$selected"
 					rm -f "$list"
@@ -692,7 +712,7 @@ install_file() {
 	# install_file <source> <destination> <mode>
 	local src="$1" dest="$2" mode="$3" tmp
 	mkdir -p "$(dirname "$dest")" || die "无法创建目录：$(dirname "$dest")"
-	tmp="${dest}.singbox-install.$$"
+	tmp="${dest}.proxy-install.$$"
 	cp "$src" "$tmp" || die "写入失败：$dest"
 	chmod "$mode" "$tmp" || die "设置权限失败：$dest"
 	mv -f "$tmp" "$dest" || die "替换失败：$dest"
@@ -723,7 +743,7 @@ import_config_package() {
 create_starter_config() {
 	# Create a provider-free starter config using the operator-supplied API
 	# secret (the same value for the management API and Clash/Yacd API).
-	local dest="$1" secret="$2" tmp="${1}.singbox-install.$$"
+	local dest="$1" secret="$2" tmp="${1}.proxy-install.$$"
 	jq --arg secret "$secret" '
 		.services = ((.services // []) | map(if .type == "api" then .secret = $secret else . end))
 		| .experimental.clash_api.secret = $secret
@@ -736,7 +756,7 @@ create_starter_config() {
 import_subscription_url() {
 	# import_subscription_url <config.json> <subscription-url>
 	# Never echo the URL. Add provider "sub" to every empty providers array.
-	local cfg="$1" url="$2" tmp="${1}.singbox-install-sub.$$"
+	local cfg="$1" url="$2" tmp="${1}.proxy-install-sub.$$"
 	case "$url" in
 		http://*|https://*) ;;
 		*) return 1 ;;
@@ -764,17 +784,17 @@ import_subscription_url() {
 }
 
 prompt_for_api_secret() {
-	API_SECRET="${SINGBOX_INSTALL_API_SECRET:-${OP_SINGBOX_API_SECRET:-}}"
+	API_SECRET="${PROXY_INSTALL_API_SECRET:-${SINGBOX_INSTALL_API_SECRET:-${OP_SINGBOX_API_SECRET:-}}}"
 	local attempts=0
 	if [ -n "$API_SECRET" ]; then
 		return 0
 	fi
 	if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
-		die "全新安装需要 API secret：交互运行会提示输入，非交互请设置 SINGBOX_INSTALL_API_SECRET（任意非空值）"
+		die "全新安装需要 API secret：交互运行会提示输入，非交互请设置 PROXY_INSTALL_API_SECRET（任意非空值）"
 	fi
 	while [ "$attempts" -lt 3 ]; do
 		attempts=$((attempts + 1))
-		printf '\n[singbox-install] 全新安装：请设置 API secret（9090/9095 API 共用，任意非空字符，输入会显示以便核对）\n' > /dev/tty
+		printf '\n[proxy-install] 全新安装：请设置 API secret（9090/9095 API 共用，任意非空字符，输入会显示以便核对）\n' > /dev/tty
 		printf 'API secret: ' > /dev/tty
 		API_SECRET=""
 		IFS= read -r API_SECRET < /dev/tty || API_SECRET=""
@@ -789,19 +809,19 @@ prompt_for_api_secret() {
 
 prompt_for_subscription() {
 	local cfg="$1" url="" attempts=0
-	url="${SINGBOX_INSTALL_SUBSCRIPTION_URL:-${OP_SINGBOX_SUBSCRIPTION_URL:-}}"
+	url="${PROXY_INSTALL_SUBSCRIPTION_URL:-${SINGBOX_INSTALL_SUBSCRIPTION_URL:-${OP_SINGBOX_SUBSCRIPTION_URL:-}}}"
 	if [ -n "$url" ]; then
-		valid_subscription_url "$url" || die "SINGBOX_INSTALL_SUBSCRIPTION_URL 格式无效（http/https，且不含空白）"
-		probe_subscription_url "$url" || die "SINGBOX_INSTALL_SUBSCRIPTION_URL 预检失败：下载超时、HTTP 错误或未返回有效节点列表"
+		valid_subscription_url "$url" || die "PROXY_INSTALL_SUBSCRIPTION_URL 格式无效（http/https，且不含空白）"
+		probe_subscription_url "$url" || die "PROXY_INSTALL_SUBSCRIPTION_URL 预检失败：下载超时、HTTP 错误或未返回有效节点列表"
 		import_subscription_url "$cfg" "$url" || die "写入订阅配置失败"
 		return 0
 	fi
 	if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
-		die "Debian/Ubuntu 全新安装需要订阅地址：交互运行会提示输入，非交互请设置 SINGBOX_INSTALL_SUBSCRIPTION_URL，或改用 --config 导入完整配置"
+		die "Debian/Ubuntu 全新安装需要订阅地址：交互运行会提示输入，非交互请设置 PROXY_INSTALL_SUBSCRIPTION_URL，或改用 --config 导入完整配置"
 	fi
 	while [ "$attempts" -lt 3 ]; do
 		attempts=$((attempts + 1))
-		printf '\n[singbox-install] Debian/Ubuntu 全新安装：请输入 sing-box 订阅 URL（必填，输入会显示以便核对）\n' > /dev/tty
+		printf '\n[proxy-install] Debian/Ubuntu 全新安装：请输入 sing-box 订阅 URL（必填，输入会显示以便核对）\n' > /dev/tty
 		printf '订阅 URL: ' > /dev/tty
 		url=""
 		IFS= read -r url < /dev/tty || url=""
@@ -981,16 +1001,16 @@ do_sub_add() {
 	local cfg="$SINGBOX_DIR/config.json" tag="" url="" suggested n attempts=0 was_running=0
 	suggested="sub"; n=2
 	while ! provider_tag_available "$cfg" "$suggested"; do suggested="sub$n"; n=$((n + 1)); done
-	tag="${SINGBOX_INSTALL_SUB_TAG:-}"
+	tag="${PROXY_INSTALL_SUB_TAG:-${SINGBOX_INSTALL_SUB_TAG:-}}"
 	if [ -n "$tag" ]; then
 		provider_tag_available "$cfg" "$tag" || die "订阅标签格式无效、已存在，或缓存文件 $tag.json 已存在"
 	else
 		if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
-			die "添加订阅需要交互终端，或设置 SINGBOX_INSTALL_SUB_TAG 和 SINGBOX_INSTALL_SUBSCRIPTION_URL"
+			die "添加订阅需要交互终端，或设置 PROXY_INSTALL_SUB_TAG 和 PROXY_INSTALL_SUBSCRIPTION_URL"
 		fi
 		while [ "$attempts" -lt 3 ]; do
 			attempts=$((attempts + 1))
-			printf '\n[singbox-install] 添加订阅：标签只允许字母、数字、点、下划线、连字符\n' > /dev/tty
+			printf '\n[proxy-install] 添加订阅：标签只允许字母、数字、点、下划线、连字符\n' > /dev/tty
 			printf '订阅标签 [%s]: ' "$suggested" > /dev/tty
 			tag=""
 			IFS= read -r tag < /dev/tty || tag=""
@@ -1001,14 +1021,14 @@ do_sub_add() {
 		done
 		[ -n "$tag" ] || die "未输入有效的订阅标签，操作已取消"
 	fi
-	url="${SINGBOX_INSTALL_SUBSCRIPTION_URL:-}"
+	url="${PROXY_INSTALL_SUBSCRIPTION_URL:-${SINGBOX_INSTALL_SUBSCRIPTION_URL:-}}"
 	if [ -n "$url" ]; then
-		valid_subscription_url "$url" || die "SINGBOX_INSTALL_SUBSCRIPTION_URL 格式无效（需要 http:// 或 https://，且不含空白）"
+		valid_subscription_url "$url" || die "PROXY_INSTALL_SUBSCRIPTION_URL 格式无效（需要 http:// 或 https://，且不含空白）"
 	else
 		attempts=0
 		while [ "$attempts" -lt 3 ]; do
 			attempts=$((attempts + 1))
-			printf '\n[singbox-install] 请输入订阅 “%s” 的 URL（输入会显示以便核对）\n' "$tag" > /dev/tty
+			printf '\n[proxy-install] 请输入订阅 “%s” 的 URL（输入会显示以便核对）\n' "$tag" > /dev/tty
 			printf '订阅 URL: ' > /dev/tty
 			url=""
 			IFS= read -r url < /dev/tty || url=""
@@ -1062,15 +1082,15 @@ do_sub_del() {
 		die "当前只有 ${count} 个 provider；至少保留一个，不能删除最后一个订阅"
 	fi
 	jq -r '.providers[]?.tag' "$cfg" > "$list" || die "读取订阅列表失败"
-	tag="${SINGBOX_INSTALL_SUB_TAG:-}"
+	tag="${PROXY_INSTALL_SUB_TAG:-${SINGBOX_INSTALL_SUB_TAG:-}}"
 	if [ -n "$tag" ]; then
 		jq -e --arg tag "$tag" '[.providers[]? | select(.tag == $tag)] | length == 1' "$cfg" >/dev/null 2>&1 || die "未找到 tag 为 “$tag” 的订阅"
 	else
 		if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
-			die "删除订阅需要交互终端，或设置 SINGBOX_INSTALL_SUB_TAG"
+			die "删除订阅需要交互终端，或设置 PROXY_INSTALL_SUB_TAG"
 		fi
 		i=0
-		printf '\n[singbox-install] 删除订阅：请选择要移除的 provider\n' > /dev/tty
+		printf '\n[proxy-install] 删除订阅：请选择要移除的 provider\n' > /dev/tty
 		while IFS= read -r p; do
 			i=$((i + 1))
 			printf '  %s) %s\n' "$i" "$p" > /dev/tty
@@ -1328,7 +1348,7 @@ prepare_singbox_dir() {
 }
 
 prepare_workdir() {
-	WORK_DIR="/root/.singbox-install.$$"
+	WORK_DIR="/root/.proxy-install.$$"
 	rm -rf "$WORK_DIR"
 	mkdir -p "$WORK_DIR" || die "无法创建临时工作目录"
 	chmod 0700 "$WORK_DIR"
@@ -1479,7 +1499,7 @@ install_full_files() {
 	fi
 	install_file "$ASSET_DIR/sysctl/99-singbox.conf" "/etc/sysctl.d/99-singbox.conf" 0644
 	install_file "$ASSET_DIR/backup/backup.sh" "/root/singbox_backup/backup.sh" 0755
-	install_file "$ASSET_DIR/rules/singbox-install-update-rules" "$RULES_UPDATER" 0755
+	install_file "$ASSET_DIR/rules/proxy-install-update-rules" "$RULES_UPDATER" 0755
 	mkdir -p /root/singbox_backup/daily || die "无法创建备份目录"
 	chmod 0700 /root/singbox_backup /root/singbox_backup/daily
 
@@ -1495,14 +1515,14 @@ install_full_files() {
 		[ -f /etc/crontabs/root ] || : > /etc/crontabs/root
 		if ! grep -Fq '/root/singbox_backup/backup.sh' /etc/crontabs/root; then
 			{
-				printf '\n# singbox-install: sing-box daily backup (keep 30 days)\n'
+				printf '\n# proxy-install: sing-box daily backup (keep 30 days)\n'
 				printf '30 3 * * * /root/singbox_backup/backup.sh >> /root/singbox_backup/backup.log 2>&1\n'
 			} >> /etc/crontabs/root || die "写入 crontab 失败"
 		fi
 		chmod 0600 /etc/crontabs/root
 	else
 		# Debian/Ubuntu: a dedicated cron.d file; no OpenWrt LuCI/rpcd files.
-		install_file "$ASSET_DIR/debian/singbox-install-backup.cron" "/etc/cron.d/singbox-install-backup" 0644
+		install_file "$ASSET_DIR/debian/proxy-install-backup.cron" "/etc/cron.d/proxy-install-backup" 0644
 		systemctl daemon-reload || die "systemctl daemon-reload 失败"
 		systemctl enable --now cron.service >/dev/null 2>&1 || warn "cron.service 启用/启动失败，请检查系统 cron"
 	fi
@@ -1522,22 +1542,24 @@ install_full_files() {
 remove_legacy_runtime_names() {
 	# Only called after the new install has fully succeeded and rollback is no
 	# longer armed. Rule updates are manual-only now: remove every previously
-	# installed scheduled rule-update entry (new and legacy names). Old backups
-	# under /root/op-singbox-backups are intentionally left as recovery history.
+	# installed scheduled rule-update entry (current and legacy names). Old
+	# backups under /root/op-singbox-backups and /root/singbox-install-backups
+	# are intentionally left as recovery history.
 	if [ "$PLATFORM" = "openwrt" ] && [ -f /etc/crontabs/root ]; then
-		if grep -q -E 'daily rule-set update|/usr/libexec/(op-singbox|singbox-install)-update-rules' /etc/crontabs/root; then
-			awk 'index($0,"daily rule-set update")==0 && index($0,"/usr/libexec/op-singbox-update-rules")==0 && index($0,"/usr/libexec/singbox-install-update-rules")==0 { print }' \
-				/etc/crontabs/root > /etc/crontabs/root.singbox-install.$$ || die "取消规则定时任务失败"
-			chmod 0600 /etc/crontabs/root.singbox-install.$$ || die "设置新 crontab 权限失败"
-			mv -f /etc/crontabs/root.singbox-install.$$ /etc/crontabs/root || die "写入新 crontab 失败"
+		if grep -q -E 'daily rule-set update|/usr/libexec/(op-singbox|singbox-install|proxy-install)-update-rules' /etc/crontabs/root; then
+			awk 'index($0,"daily rule-set update")==0 && index($0,"/usr/libexec/op-singbox-update-rules")==0 && index($0,"/usr/libexec/singbox-install-update-rules")==0 && index($0,"/usr/libexec/proxy-install-update-rules")==0 { print }' \
+				/etc/crontabs/root > /etc/crontabs/root.proxy-install.$$ || die "取消规则定时任务失败"
+			chmod 0600 /etc/crontabs/root.proxy-install.$$ || die "设置新 crontab 权限失败"
+			mv -f /etc/crontabs/root.proxy-install.$$ /etc/crontabs/root || die "写入新 crontab 失败"
 			if [ -x /etc/init.d/cron ]; then /etc/init.d/cron restart >/dev/null 2>&1 || warn "cron 重启失败，规则定时任务可能仍在内存中运行"; fi
 		fi
 	fi
 	if [ "$PLATFORM" = "debian" ]; then
-		rm -f /etc/cron.d/singbox-install-rules /etc/cron.d/op-singbox-rules
-		rm -f /etc/cron.d/op-singbox-backup
+		rm -f /etc/cron.d/proxy-install-rules /etc/cron.d/singbox-install-rules /etc/cron.d/op-singbox-rules
+		rm -f /etc/cron.d/singbox-install-backup /etc/cron.d/op-singbox-backup
 	fi
-	rm -f "$LEGACY_RULES_UPDATER"
+	local legacy
+	for legacy in $LEGACY_RULES_UPDATERS; do rm -f "$legacy"; done
 }
 
 wait_for_singbox() {
@@ -1580,7 +1602,7 @@ do_full() {
 	snapshot_path "$SB_BIN" "sing-box.bin"
 	snapshot_path "/etc/sysctl.d/99-singbox.conf" "99-singbox.conf"
 	snapshot_path "/root/singbox_backup/backup.sh" "backup.sh"
-	snapshot_path "$RULES_UPDATER" "singbox-install-update-rules"
+	snapshot_path "$RULES_UPDATER" "proxy-install-update-rules"
 	if [ "$PLATFORM" = "openwrt" ]; then
 		snapshot_path "$SB_INIT" "sing-box.init"
 		snapshot_path "/etc/crontabs/root" "crontab-root"
@@ -1593,7 +1615,7 @@ do_full() {
 		snapshot_path "/etc/systemd/system/sing-box.service" "sing-box.service"
 		snapshot_path "/etc/systemd/system/multi-user.target.wants/sing-box.service" "sing-box-wants.service"
 		snapshot_path "/usr/local/libexec/singbox-wait-wan" "singbox-wait-wan"
-		snapshot_path "/etc/cron.d/singbox-install-backup" "singbox-install-backup.cron"
+		snapshot_path "/etc/cron.d/proxy-install-backup" "proxy-install-backup.cron"
 		if systemctl is-enabled --quiet sing-box.service >/dev/null 2>&1; then WAS_ENABLED=1; else WAS_ENABLED=0; fi
 	fi
 	if pidof sing-box >/dev/null 2>&1; then WAS_RUNNING=1; else WAS_RUNNING=0; fi
