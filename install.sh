@@ -2336,6 +2336,37 @@ prepare_honk_config() {
 	fi
 }
 
+honk_data_dir() {
+	local d=""
+	if [ -r "$HONK_CONFIG" ]; then
+		d=$(sed -n "s/^[[:space:]]*data_dir:[[:space:]]*'\\([^']*\\)'.*/\\1/p" "$HONK_CONFIG" | head -n 1)
+		if [ -z "$d" ]; then
+			d=$(sed -n 's/^[[:space:]]*data_dir:[[:space:]]*"\([^"]*\)".*/\1/p' "$HONK_CONFIG" | head -n 1)
+		fi
+	fi
+	if [ -z "$d" ]; then
+		if [ "$PLATFORM" = "openwrt" ]; then d="/etc/honk"; else d="/var/lib/honk"; fi
+	fi
+	printf '%s' "$d"
+}
+
+reset_honk_doona_auth() {
+	# doona stores the administrator account, login state and runtime cache in
+	# <data_dir>/state/honk.db*. Remove it on install so the first visit to the
+	# doona panel requires creating a new administrator account.
+	local data_dir state_dir db removed=0
+	data_dir=$(honk_data_dir)
+	state_dir="${data_dir%/}/state"
+	if [ -d "$state_dir" ]; then
+		for db in "$state_dir/honk.db" "$state_dir/honk.db-wal" "$state_dir/honk.db-shm"; do
+			if [ -e "$db" ] && rm -f "$db"; then removed=1; fi
+		done
+	fi
+	if [ "$removed" = 1 ]; then
+		say "已清除 doona 账号与登录状态（$state_dir/honk.db*）：首次访问面板需重新创建管理员"
+	fi
+}
+
 verify_honk_panel() {
 	[ -n "${WORK_DIR:-}" ] || return 1
 	fetch_file "http://127.0.0.1:${HONK_API_PORT}/ui/" "$WORK_DIR/doona-check.html" 5
@@ -2385,6 +2416,11 @@ do_honk() {
 	ROLLBACK_ARMED=1
 	install_honk_packages
 	prepare_honk_config
+	if honk_running; then
+		say "停止正在运行的 honk，以清除旧 doona 登录状态..."
+		stop_honk_engine
+	fi
+	reset_honk_doona_auth
 	install_file "$ASSET_DIR/sysctl/99-singbox.conf" "/etc/sysctl.d/99-singbox.conf" 0644
 	if command -v sysctl >/dev/null 2>&1; then
 		sysctl -p /etc/sysctl.d/99-singbox.conf >/dev/null 2>&1 || warn "sysctl 设置应用返回非零（当前内核可能已设置）"

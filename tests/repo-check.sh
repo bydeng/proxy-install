@@ -173,6 +173,8 @@ grep -q 'HONK_WAS_RUNNING' install.sh || fail "honk rollback state missing"
 grep -q 'PROXY_INSTALL_HONK_LAN_IFACE' install.sh || fail "honk LAN interface override missing"
 grep -q 'PROXY_INSTALL_HONK_REPLACE_CONFIG' install.sh || fail "honk config replace override missing"
 grep -q 'flush_dnsmasq_cache' install.sh || fail "dnsmasq FakeIP cache flush missing"
+grep -q 'reset_honk_doona_auth' install.sh || fail "honk doona auth reset missing"
+grep -q 'honk.db-wal' install.sh || fail "honk doona state db cleanup incomplete"
 grep -q '互斥' README.md && grep -q 'honk' README.md || fail "README must document honk/sing-box conflict"
 
 # A private config or cache must never be present.
