@@ -142,6 +142,39 @@ grep -q 'LEGACY_RULES_UPDATERS="/usr/libexec/singbox-install-update-rules /usr/l
 if grep -q 'raw.githubusercontent.com/bydeng/singbox-install' install.sh README.md; then fail "stale repository URL in quick start"; fi
 grep -q '^# proxy-install' assets/debian/proxy-install-backup.cron || fail "Debian cron header must use proxy-install"
 
+# honk support: standard template, three-OS package feeds, engine switching,
+# and the mutually exclusive relationship with sing-box.
+[ -s assets/honk/config.dae ] || fail "honk config template missing"
+grep -q "__SUBSCRIPTION_URL__" assets/honk/config.dae || fail "honk subscription placeholder missing"
+grep -q "__INTRANET_SUBSCRIPTION_URL__" assets/honk/config.dae || fail "honk intranet subscription placeholder missing"
+if grep -RIl 'sub\.ddyb\.cc' --exclude='*.png' --exclude='*.ico' --exclude='*.ttf' --exclude='*.woff*' --exclude-dir=.git . >/dev/null 2>&1; then
+	fail "private subscription URL must not be committed"
+fi
+grep -q "__LAN_IFACE__" assets/honk/config.dae || fail "honk lan_interface placeholder missing"
+grep -q "__DATA_DIR__" assets/honk/config.dae || fail "honk data_dir placeholder missing"
+grep -q "__GEO_PROXY__" assets/honk/config.dae || fail "honk geodata proxy placeholder missing"
+grep -q "listen: '0.0.0.0:__HONK_API_PORT__'" assets/honk/config.dae || fail "honk doona port placeholder missing"
+grep -q '0.0.0.0:9527' README.md || fail "README must document honk doona port 9527"
+if grep -q '0.0.0.0:9090' assets/honk/config.dae; then fail "honk template must not reuse sing-box API port 9090"; fi
+grep -q 'policy: score' assets/honk/config.dae || fail "honk standard template Final score policy missing"
+grep -q '^    Steam {' assets/honk/config.dae || fail "honk standard template service groups missing"
+grep -q 'HONK_API_PORT="9527"' install.sh || fail "honk API port constant missing"
+grep -q '^do_honk()' install.sh || fail "honk install routine missing"
+grep -q 'switch-honk) do_switch_engine honk' install.sh || fail "switch-honk dispatch missing"
+grep -q 'switch-singbox) do_switch_engine singbox' install.sh || fail "switch-singbox dispatch missing"
+grep -q 'choose_main_menu' install.sh || fail "engine-selection main menu missing"
+grep -q 'explain_engine_conflict' install.sh || fail "engine conflict explanation missing"
+grep -q 'honk@daeuniverse' install.sh || fail "OpenWrt honk package install missing"
+grep -q 'kmods/%s/%s/packages.adb' install.sh || fail "OpenWrt BTF kmods feed missing"
+grep -q 'daeuniverse.pages.dev' install.sh || fail "Debian/Ubuntu APT source missing"
+grep -q 'systemctl start honk.service' install.sh || fail "Debian/Ubuntu honk service start missing"
+grep -q 'stop_singbox_engine' install.sh || fail "sing-box stop helper missing"
+grep -q 'HONK_WAS_RUNNING' install.sh || fail "honk rollback state missing"
+grep -q 'PROXY_INSTALL_HONK_LAN_IFACE' install.sh || fail "honk LAN interface override missing"
+grep -q 'PROXY_INSTALL_HONK_REPLACE_CONFIG' install.sh || fail "honk config replace override missing"
+grep -q 'flush_dnsmasq_cache' install.sh || fail "dnsmasq FakeIP cache flush missing"
+grep -q '互斥' README.md && grep -q 'honk' README.md || fail "README must document honk/sing-box conflict"
+
 # A private config or cache must never be present.
 for forbidden in config/config.json config/sub.json config/xbsj.json config/cache.db; do
 	[ ! -e "$forbidden" ] || fail "private runtime file must not be in repo: $forbidden"

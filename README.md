@@ -47,7 +47,16 @@ wget -O /tmp/proxy-install.sh \
 sh /tmp/proxy-install.sh
 ```
 
-交互菜单：
+交互菜单首页就是**选择代理内核**：
+
+1. **sing-box**：进入 sing-box 管理菜单（TUN 透明代理 + Yacd/LuCI）
+2. **honk**：进入 honk 管理菜单（eBPF 透明代理 + doona 面板，实验性）
+3. **切换代理内核（sing-box ↔ honk）**：停止并禁用当前引擎，启用并启动另一个
+0. **退出**
+
+> ⚠️ sing-box 与 honk **互斥，不能同时运行**。详见下方“代理内核选择与冲突说明”。
+
+sing-box 管理菜单：
 
 1. **全量安装 / 更新**：sing-box 二进制、配置结构、依赖、procd/systemd 服务、OpenWrt LuCI（仅 OpenWrt）、Yacd 图标、备份任务、sysctl。
 2. **仅修改 / 恢复 Yacd 图标**：只改 Yacd 静态前端，不动二进制、配置、订阅缓存和运行状态。
@@ -57,11 +66,20 @@ sh /tmp/proxy-install.sh
 6. **添加订阅**：输入 provider 标签和订阅 URL，新增 remote provider 并加入现有策略组。
 7. **删除订阅**：选择已有 provider 删除，同时从策略组引用和本地缓存中移除。
 8. **更新配置模板**：把新模板中变更的策略组、路由规则、DNS 规则和规则集同步到现有配置；保留订阅、节点凭据、API secret 与自定义节点/规则。
+9. **切换为 sing-box**：停止并禁用 honk，启用并启动 sing-box。
+0. **返回主菜单**
+
+honk 管理菜单：
+
+1. **安装 / 更新 honk**：添加 daeuniverse 软件源、安装 honk / LuCI 应用、生成标准配置、停用 sing-box 并启动 honk。
+2. **切换为 honk**：停止并禁用 sing-box，启用并启动 honk（不重新安装）。
+3. **查看状态与面板地址**。
+0. **返回主菜单**
 
 非交互：
 
 ```sh
-sh install.sh full
+sh install.sh full            # sing-box 全量安装/更新（会停用 honk）
 sh install.sh yacd
 sh install.sh yacd-update
 sh install.sh rules
@@ -69,9 +87,12 @@ sh install.sh proxy
 sh install.sh sub-add
 sh install.sh sub-del
 sh install.sh template-update
+sh install.sh honk            # 安装/更新并激活 honk（会停用 sing-box）
+sh install.sh switch-honk     # 仅切换：停用 sing-box，启用并启动 honk
+sh install.sh switch-singbox  # 仅切换：停用 honk，启用并启动 sing-box
 ```
 
-`update-yacd` 是 `yacd-update` 的等价别名；`update-rules` 是 `rules` 的等价别名；`add-sub` / `del-sub` 分别是 `sub-add` / `sub-del` 的别名；`update-template` 是 `template-update` 的别名。
+`update-yacd` 是 `yacd-update` 的等价别名；`update-rules` 是 `rules` 的等价别名；`add-sub` / `del-sub` 分别是 `sub-add` / `sub-del` 的别名；`update-template` 是 `template-update` 的别名；`use-honk` / `use-singbox` 分别是 `switch-honk` / `switch-singbox` 的别名。
 
 如果当前环境里脚本旁边没有 `assets/`，会自动从本仓库下载源码 tarball 后继续执行。
 非交互模式可通过环境变量传入（用于 `wget | sh`）：
@@ -93,9 +114,74 @@ PROXY_INSTALL_MODE=yacd sh /tmp/proxy-install.sh
 
 在新版上运行一次 `full` 会自动添加新版配置备份 cron/更新器，并移除旧版更新器脚本（`/usr/libexec/singbox-install-update-rules`、`/usr/libexec/op-singbox-update-rules`）、所有规则定时更新 crontab 行以及 Debian 的旧规则更新 / 旧备份 cron.d 文件（`/etc/cron.d/singbox-install-*`、`/etc/cron.d/op-singbox-*`）。旧目录 `/root/singbox-install-backups`、`/root/op-singbox-backups` 中的历史备份会保留供你手动回退，不会删除或移动到新备份目录。
 
-## GitHub 加速代理（菜单“添加代理”）
+## 代理内核选择与冲突说明（sing-box ↔ honk）
 
-交互菜单第 5 项或 `sh install.sh proxy` 会打开代理选择菜单。默认提供：
+本脚本管理两种**互相独立、互斥**的透明代理内核：
+
+| 引擎 | 数据面 | 拦截方式 | 管理界面 | 默认端口 |
+|---|---|---|---|---|
+| **sing-box**（reF1nd） | TUN | `auto_route` + `auto_redirect` 接管转发流量；原 `full` 安装的 28 组策略/规则 | Yacd `/ui/` + OpenWrt LuCI + dashboard API | Clash/Yacd API `9095`，dashboard API `9090` |
+| **honk** | TC eBPF（`dae0`/`daens` + NFQUEUE） | 按 `global.lan_interface` / `wan_interface` 挂载 eBPF 钩子接管 LAN 转发与本机出站流量 | 内置 doona 面板 + OpenWrt `luci-app-honk` | doona/native API `9527` |
+
+**冲突原因（必须只运行一个）：**
+
+- 两者都会接管系统转发流量、DNS 拦截、路由/内核钩子与 sysctl。**同时启用/运行会导致流量重复代理或回环、丢包断网、DNS 冲突和端口冲突**。
+- 上游 honk 默认配置使用 `0.0.0.0:9090` 的 doona 面板，与本项目 sing-box 的 dashboard API `9090` 冲突；本项目 honk 模板统一使用 **9527**，不与 sing-box 的 9090/9095 冲突。若你手动把 sing-box 改成 9527，请同步调整其中一方。
+- honk 官方文档明确 **honk 与 dae 也不能同时运行**；脚本启用 honk 时会自动停止并禁用正在运行的 dae。
+
+**脚本如何保证互斥：**
+
+- 安装/激活 honk（`honk` / `switch-honk` / 菜单“切换为 honk”）：先停止并禁用 sing-box（保留 `/etc/singbox` 全部配置与缓存，不删除任何文件），再启用并启动 honk；失败时自动回滚到切换前状态。
+- 安装/更新/启动 sing-box（`full` / `switch-singbox`）：先停止并禁用 honk（保留 `/etc/honk/config.dae` 与数据目录），再启用并启动 sing-box；`full` 失败回滚时恢复 honk 原来的运行/自启状态。
+- 切换是**可逆**的：随时可用 `sh install.sh switch-honk` / `sh install.sh switch-singbox` 或主菜单第 3 项切回另一个引擎。
+- **DNS 缓存（FakeIP）处理**：sing-box 运行时会把域名解析为 FakeIP（`198.19.0.0/16`），OpenWrt 的 dnsmasq 开启 `min_cache_ttl`/`use_stale_cache` 时会把 FakeIP 缓存最多 1 小时；切到不使用 FakeIP 的 honk 后，路由器本机下载会连到失效的 FakeIP。脚本在切换/安装引擎时会自动重启 dnsmasq 清除缓存。
+- 任何运行中的检查都只保留一个进程：切换完成后校验目标引擎存活、另一个引擎无进程。
+
+## honk（eBPF 透明代理，OpenWrt / Debian / Ubuntu）
+
+> honk 官方标注为 **early alpha**，配置语法与行为仍在演进；首次部署会改动 eBPF/TC 钩子、sysctl 和 NFQUEUE，请保留串口或 LAN 管理通道。
+
+### 支持范围
+
+| 系统 | 安装方式 | 要求 |
+|---|---|---|
+| OpenWrt / ImmortalWrt **25.12+** | `@daeuniverse` apk 软件源（`openwrt.daeuniverse.org`），安装 `honk`、`luci-app-honk`、中文 LuCI 包 | 内核 ≥ 6.12；架构 `x86_64` 或 `aarch64_*`（`aarch64_cortex-a53/-a72/-a76`、`aarch64_generic`）。官方 OpenWrt 会自动追加 kmods（BTF）源，仅官方支持的 target 有 BTF 包；ImmortalWrt 内核自带 BTF，只需 packages 源 |
+| Debian / Ubuntu | Dae Universe APT 源（`daeuniverse.pages.dev`），安装 `honk` | systemd 运行中；内核 ≥ 6.12（较新的 Debian/Ubuntu 或 HWE 内核；低版本内核会明确报错退出） |
+
+不使用 LuCI 时也可直接装官方包；本项目在 OpenWrt 上同时安装 `luci-app-honk`（服务 → daehonk）。
+
+### 安装流程（`sh install.sh honk` 或 honk 菜单第 1 项）
+
+1. **预检**：内核 ≥ 6.12；OpenWrt 版本 ≥ 25.12、`apk` 与软件包架构、target；Debian/Ubuntu 的 systemd 与 `apt-get`；`/root` 空间（约 120MB）。
+2. **备份**：将软件源文件、公钥、`/etc/honk/config.dae`、`/etc/sysctl.d/99-singbox.conf` 与两个引擎的运行/自启状态快照到 `/root/proxy-install-backups/`；任一关键步骤失败由 EXIT trap 自动恢复并还原引擎状态（系统软件包本身不回滚，与 sing-box 约定一致）。
+3. **软件源**：
+   - OpenWrt：下载 `https://openwrt.daeuniverse.org/public-key.pem` → `/etc/apk/keys/daeuniverse.pem`，写入 `/etc/apk/repositories.d/daeuniverse.list`（`@daeuniverse …/packages/$DISTRIB_ARCH/packages.adb`；官方 OpenWrt 额外写入 `…/kmods/$DISTRIB_RELEASE/$DISTRIB_TARGET/packages.adb`），`apk update` 后安装 `honk@daeuniverse luci-app-honk@daeuniverse luci-i18n-daeuniverse-zh-cn@daeuniverse`（中文包失败时降级重试前两个）。
+   - Debian/Ubuntu：下载 `daeuniverse.sources` → `/etc/apt/sources.list.d/daeuniverse.sources`，`daeuniverse-archive-goose.gpg` → `/usr/share/keyrings/`，`apt-get update` 后安装 `honk`。
+4. **生成标准配置**（仅在 `/etc/honk/config.dae` 不存在时；已存在则原样保留，设置 `PROXY_INSTALL_HONK_REPLACE_CONFIG=1` 会先备份再用标准模板重建）：
+   - 订阅：必填主订阅 `sub`（交互输入或 `PROXY_INSTALL_SUBSCRIPTION_URL`，刷新间隔 6h、缓存开启）；可选“内网”订阅（交互输入，直接回车跳过；或 `PROXY_INSTALL_HONK_INTRANET_SUBSCRIPTION_URL`，显式设为空字符串表示不写入）。公开仓库的模板只含占位符，真实订阅 URL 只在安装时写入 `/etc/honk/config.dae`，不进脚本日志，配置文件权限 `0600`。
+   - LAN 接口：OpenWrt 从 UCI `network.lan.device/.ifname` 探测，失败回退 `br-lan`；Debian/Ubuntu 探测 `br-lan`/`br0`；否则交互选择或回退为“仅本机出站”（注释掉 `lan_interface`）。可用 `PROXY_INSTALL_HONK_LAN_IFACE=<接口名>` 指定（支持逗号分隔多接口），设为 `none` 表示仅本机出站。
+   - `data_dir`：OpenWrt 为 `/etc/honk`（`/var` 在内存中，重启会丢失状态），Debian/Ubuntu 为 `/var/lib/honk`。
+   - geosite/geoip 下载地址自动套用已选的 GitHub 加速代理（`/etc/proxy-install/github-proxy`），未选择时保持模板中的 `gh-proxy.com`。
+   - 模板内容（其余规则与字段原样保留）：`subscription` 含 `sub` 与可选 `内网`；分组 `Proxy、AI、YouTube、Google、Github、Telegram、Steam、Microsoft、OneDrive、Apple、Final`（`policy: select`，Final 为美国节点 `policy: score`）；DNS 含广告拦截与国内/远程分流；路由含指定 SSH 主机 IP 直连、私有/国内直连（保留 53/853 端口）、`pname(sing-box, mihomo)` 防回环、组播直连、853/UDP 443 阻断、各服务分组规则、测速站点走 Proxy；doona 面板 `0.0.0.0:9527`（`ui: embedded`、`password_auth`、`config_write`）。唯一功能性调整是把面板端口从模板来源的 9090 改为 **9527**，避免与 sing-box dashboard API 的 9090 冲突。
+5. **停用 sing-box → 启用并启动 honk**，等待 `honk-core` 进程存活并检查本机 `http://127.0.0.1:9527/ui/` 是否响应。
+
+### 面板与日常管理
+
+- doona 面板：`http://<路由器 LAN IP>:9527/ui/`，首次打开创建管理员账户（账号/密码保存在 `data_dir/state/honk.db`，不在配置文件里）。
+- OpenWrt LuCI：**服务 → daehonk**（`luci-app-honk`）；默认包配置为 `/etc/honk/config.dae`，可用 `uci get/set honk.config.*` 与 `/etc/init.d/honk` 管理。
+- Debian/Ubuntu：`systemctl status honk.service`、`journalctl -u honk.service -f`、`systemctl reload honk.service`。
+- 重复运行 `honk` 会更新软件包并保留现有 `config.dae`；修改配置后重启 honk 生效。
+- 切换引擎：主菜单第 3 项，或 `sh install.sh switch-honk` / `sh install.sh switch-singbox`。
+
+### honk 与 sing-box 的能力差异
+
+- honk **没有 FakeIP**、没有 Yacd 图标注入、策略组使用 honk 自身的 `filter`/`policy: score` 语法；订阅格式、节点命名规则与 sing-box 不同。
+- sing-box 的 `/etc/singbox` 配置、订阅缓存、规则缓存与 Yacd 不会迁移到 honk，也不会被 honk 修改。
+- OpenWrt 上 `honk` 与 `dae` 共用数据面，不能同时运行；`full` 只停用/启用 sing-box 与 honk，不会删除任何引擎配置。
+
+## GitHub 加速代理（sing-box 菜单“添加代理”）
+
+首页选择 **sing-box** → 管理菜单第 5 项，或 `sh install.sh proxy` 会打开代理选择菜单（honk 的 geodata 下载也会使用这里选中的代理）。默认提供：
 
 - `https://github.ddyb.cc/`
 - `https://ghp.ddyb.cc/`
@@ -111,13 +197,13 @@ PROXY_INSTALL_MODE=yacd sh /tmp/proxy-install.sh
 
 两个默认加速地址不代理 `codeload.github.com`，所以选中它们时，脚本会把源码包地址先改写为等价的 `https://github.com/<owner>/<repo>/archive/<ref>.tar.gz`，再添加加速前缀；未选择代理时仍使用原来的 codeload 地址。直接 GitHub Release 和 raw 规则 URL 则直接添加前缀。
 
-选中代理失败或超时时，会回退默认直连/镜像策略；下载后的 SHA256 或规则候选配置校验不会被跳过。设置后从主菜单选择其他模式，本次下载立即使用新代理；即使脚本已经启动，也不用先退出重跑。
+选中代理失败或超时时，会回退默认直连/镜像策略；下载后的 SHA256 或规则候选配置校验不会被跳过。设置后在 sing-box 菜单选择其他模式，本次下载立即使用新代理；即使脚本已经启动，也不用先退出重跑。
 
 临时覆盖可设置 `PROXY_INSTALL_GITHUB_PROXY=<前缀>`（设为空字符串可临时禁用）。该环境变量只影响当前进程，不改已保存的选择。
 
 ## 订阅管理（添加订阅 / 删除订阅）
 
-脚本菜单第 6、7 项或命令行：
+首页选择 **sing-box** → 管理菜单第 6、7 项，或命令行：
 
 ```sh
 sh install.sh sub-add
@@ -144,7 +230,7 @@ sh install.sh sub-del
 - 同样先备份原配置、验证候选配置、原子写回，再按运行状态热加载或等待手动启动
 - 非交互可用 `PROXY_INSTALL_SUB_TAG=<tag>`
 
-## 更新配置模板（菜单“更新配置模板”）
+## 更新配置模板（sing-box 菜单第 8 项）
 
 ```sh
 sh install.sh template-update
@@ -443,7 +529,7 @@ sh install.sh yacd
 
 **不创建任何规则定时更新任务**：OpenWrt crontab 不添加 `0 5 * * *`，Debian/Ubuntu 不安装 `/etc/cron.d/proxy-install-rules`。全量安装只安装安全更新器 `/usr/libexec/proxy-install-update-rules`，并在安装流程中尝试准备一次初始本地缓存；以后只在手动执行时更新：
 
-可在交互菜单选择 **4) 手动更新规则集**，或执行：
+可在 sing-box 管理菜单选择 **4) 手动更新规则集**，或执行：
 
 ```sh
 sh install.sh rules
@@ -512,7 +598,7 @@ B=/root/proxy-install-backups/<时间戳-PID>
 
 ## 安全注意事项
 
-- 不要把 `/etc/singbox/config.json`、`sub.json`、`xbsj.json`、`cache.db`、真实订阅 URL、API secret、路由器密码提交到公开 Git 仓库
+- 不要把 `/etc/singbox/config.json`、`sub.json`、`xbsj.json`、`cache.db`、`/etc/honk/config.dae`（含订阅 URL）、honk 数据目录中的 `state/honk.db`（doona 管理员账户与节点状态）、真实订阅 URL、API secret、路由器密码提交到公开 Git 仓库
 - 不要把完整 `/root/proxy-install-backups` 上传到公开位置
 - 默认 LuCI/Clash API 监听端口沿用当前配置，建议只在可信局域网使用，按需修改 secret；Debian/Ubuntu 对外网暴露 9090/9095 前请自行配置防火墙
 - 执行前建议确认目标系统的软件源可用、`/root` 有足够剩余空间（全量约需 180MB 以上临时/备份空间）
@@ -527,6 +613,7 @@ B=/root/proxy-install-backups/<时间戳-PID>
 - 已在 OpenWrt aarch64 实机验证规则更新器：20 个 remote 规则下载到 `/tmp` 后整体验证通过并迁移为 local；第二次运行继续原子更新且配置哈希/PID 不变；人为让一个下载失败时 live 规则哈希、配置和 PID 全部不变
 - x86_64 走同一段 POSIX Shell 逻辑，仅 sing-box 资产名/SHA256/架构检测不同；尚未在真实 x86_64 OpenWrt 设备上做整机实装
 - Debian / Ubuntu 分支已加入 systemd 服务、apt 依赖、systemd 路径卸载/回滚逻辑，并通过 POSIX Shell 语法与仓库自检；当前构建环境没有 Debian/Ubuntu 实机或 systemd 虚拟机，**尚未做真机 full 实装验证**
+- honk 支持（OpenWrt 25.12+ / Debian / Ubuntu、daeuniverse 软件源、标准配置模板、与 sing-box 互斥切换）已通过 POSIX Shell 语法检查与仓库自检；当前构建环境没有内核 ≥ 6.12 的 OpenWrt/Debian/Ubuntu 实机，**尚未做真机 honk 安装与切换验证**
 
 ## 文件结构
 
@@ -537,6 +624,7 @@ assets/init/sing-box.init       OpenWrt procd 服务
 assets/systemd/                 Debian/Ubuntu systemd 服务与等待 WAN 辅助脚本
 assets/debian/                  Debian/Ubuntu cron.d 备份与规则更新任务
 assets/rules/proxy-install-update-rules  手动规则更新器（不创建定时任务）
+assets/honk/config.dae          honk 标准配置模板（安装时替换订阅/LAN/数据目录/代理占位符）
 assets/luci/                    LuCI 页面、helper、menu、ACL
 assets/backup/backup.sh         每日配置备份脚本
 assets/sysctl/99-singbox.conf   IPv4/IPv6 forwarding

@@ -20,6 +20,18 @@ SB_INIT="/etc/init.d/sing-box"
 LUCI_BASE="/www/luci-static/resources/view/singbox"
 LUCI_CTL="/usr/libexec/singbox-ctl"
 RULES_UPDATER="/usr/libexec/proxy-install-update-rules"
+# honk (eBPF transparent proxy engine). Kept separate from sing-box: only one
+# engine may be enabled/running at a time.
+HONK_DIR="/etc/honk"
+HONK_CONFIG="$HONK_DIR/config.dae"
+HONK_CORE="/usr/bin/honk-core"
+HONK_INIT="/etc/init.d/honk"
+HONK_API_PORT="9527"
+HONK_OPENWRT_FEED="https://openwrt.daeuniverse.org"
+HONK_APT_SOURCES_URL="https://daeuniverse.pages.dev/daeuniverse.sources"
+HONK_APT_KEY_URL="https://daeuniverse.pages.dev/daeuniverse-archive-goose.gpg"
+HONK_APT_SOURCES_FILE="/etc/apt/sources.list.d/daeuniverse.sources"
+HONK_APT_KEY_FILE="/usr/share/keyrings/daeuniverse-archive-goose.gpg"
 LUCI_MENU="/usr/share/luci/menu.d/luci-app-singbox.json"
 LUCI_ACL="/usr/share/rpcd/acl.d/luci-app-singbox.json"
 BACKUP_ROOT="/root/proxy-install-backups"
@@ -69,6 +81,8 @@ YACD_STAGE=""
 ROLLBACK_ARMED=0
 WAS_RUNNING=0
 WAS_ENABLED=0
+HONK_WAS_RUNNING=0
+HONK_WAS_ENABLED=0
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ASSET_DIR="$SCRIPT_DIR/assets"
 
@@ -81,32 +95,39 @@ usage() {
 proxy-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键安装器
 
 用法:
-  sh install.sh                 交互式选择模式
-  sh install.sh full            全量安装/更新（默认版本 1.14.6-reF1nd）
+  sh install.sh                 交互式选择代理内核（sing-box / honk）与管理操作
+  sh install.sh full            全量安装/更新 sing-box（默认版本 1.14.6-reF1nd）
   sh install.sh yacd            仅注入/恢复 Yacd 策略组图标
   sh install.sh yacd-update     更新 Yacd 到上游 gh-pages 最新构建并恢复图标
   sh install.sh rules           手动下载、校验并更新规则集（不设定时任务）
-  sh install.sh proxy           添加/选择 GitHub 加速代理（也用于交互菜单第 5 项）
-  sh install.sh sub-add         添加订阅 provider（也用于交互菜单第 6 项）
-  sh install.sh sub-del         删除订阅 provider（也用于交互菜单第 7 项）
-  sh install.sh template-update 用新模板更新策略组/规则，保留订阅和密钥（菜单第 8 项）
+  sh install.sh proxy           添加/选择 GitHub 加速代理（也用于 sing-box 菜单第 5 项）
+  sh install.sh sub-add         添加订阅 provider（也用于 sing-box 菜单第 6 项）
+  sh install.sh sub-del         删除订阅 provider（也用于 sing-box 菜单第 7 项）
+  sh install.sh template-update 用新模板更新策略组/规则，保留订阅和密钥（sing-box 菜单第 8 项）
+  sh install.sh honk            安装/更新并激活 honk（eBPF 透明代理，标准配置）
+  sh install.sh switch-honk     切换到 honk：停止并禁用 sing-box，启用并启动 honk
+  sh install.sh switch-singbox  切换到 sing-box：停止并禁用 honk，启用并启动 sing-box
 
 选项:
-  --mode full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update
-                                同一作用（可与 install.sh 后直接跟模式）
+  --mode <模式>                 同一作用（可与 install.sh 后直接跟模式）
   --version <版本>              指定 reF1nd 版本，默认 1.14.6-reF1nd
   --config <目录|tar.gz包>      全量安装时导入私有配置包（含 config.json、
                                 sub.json 等；真实凭据不会进入本项目）
   --help                        显示本帮助
 
 环境变量:
-  PROXY_INSTALL_MODE=full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update
-                                适合 wget|sh 管道方式（非交互）
+  PROXY_INSTALL_MODE=<模式>     适合 wget|sh 管道方式（非交互）
   PROXY_INSTALL_CONFIG=<路径>      等同 --config
   PROXY_INSTALL_API_SECRET=<值>    全新配置的 API secret（任意非空值；也可交互输入）
   PROXY_INSTALL_SUBSCRIPTION_URL=<URL>
-                                Debian/Ubuntu 全新安装必填订阅地址（也可交互输入）
+                                Debian/Ubuntu 全新安装必填订阅地址；honk 首次安装的主订阅地址
+  PROXY_INSTALL_HONK_INTRANET_SUBSCRIPTION_URL=<URL>
+                                honk 首次安装的可选“内网”订阅地址（设为空字符串=不写入）
   PROXY_INSTALL_SUB_TAG=<标签>  添加/删除订阅时非交互指定 provider 标签
+  PROXY_INSTALL_HONK_LAN_IFACE=<接口名>
+                                honk 的 LAN 接口（默认自动探测；设为 none 表示仅本机出站）
+  PROXY_INSTALL_HONK_REPLACE_CONFIG=1
+                                honk 已存在 /etc/honk/config.dae 时，备份后用标准模板重建
   SINGBOX_VERSION=<版本>        等同 --version
   SINGBOX_SHA256=<sha256>       非默认版本时提供对应 .tar.gz 的 SHA256
   PROXY_INSTALL_REPO=<owner/repo>  仓库位置覆盖（默认 bydeng/proxy-install）
@@ -115,8 +136,14 @@ proxy-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键�
   OP_YACD_REF=<分支/标签>       Yacd 上游构建（默认 gh-pages）
   旧名 SINGBOX_INSTALL_* 与 OP_SINGBOX_* 环境变量仍作为兼容别名接受。
 
+注意（引擎互斥）:
+  sing-box 与 honk 都是透明代理内核，不能同时启用/运行；脚本会强制只保留一个。
+  被停用的引擎配置保持不变，可随时用 switch-singbox / switch-honk 切回。
+
 支持: OpenWrt/ImmortalWrt 25.x、Debian、Ubuntu；uname -m = x86_64 或 aarch64。
-      OpenWrt 使用 procd + LuCI；Debian/Ubuntu 使用 systemd + Yacd（无原生 LuCI）。
+      sing-box: OpenWrt 使用 procd + LuCI；Debian/Ubuntu 使用 systemd + Yacd。
+      honk: OpenWrt/ImmortalWrt 25.12+（daeuniverse apk 源）或 Debian/Ubuntu（systemd，
+      内核需 ≥ 6.12），安装 honk 并内嵌 doona 面板（端口 9527）。
 必须以 root 在目标路由器本地运行。推荐先保存脚本再运行：
   wget -O /tmp/proxy-install.sh https://raw.githubusercontent.com/bydeng/proxy-install/main/install.sh
   sh /tmp/proxy-install.sh
@@ -192,7 +219,7 @@ fetch_with_mirror() {
 parse_args() {
 	while [ $# -gt 0 ]; do
 		case "$1" in
-			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy|sub-add|sub-del|add-sub|del-sub|template-update|update-template)
+			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy|sub-add|sub-del|add-sub|del-sub|template-update|update-template|honk|switch-honk|use-honk|switch-singbox|use-singbox)
 				[ -z "$MODE" ] || die "模式重复指定"
 				MODE="$1"; shift ;;
 			--mode)
@@ -223,9 +250,11 @@ parse_args() {
 	if [ "$MODE" = "add-sub" ]; then MODE="sub-add"; fi
 	if [ "$MODE" = "del-sub" ]; then MODE="sub-del"; fi
 	if [ "$MODE" = "update-template" ]; then MODE="template-update"; fi
+	if [ "$MODE" = "use-honk" ]; then MODE="switch-honk"; fi
+	if [ "$MODE" = "use-singbox" ]; then MODE="switch-singbox"; fi
 	case "$MODE" in
-		""|full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update) ;;
-		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules、proxy、sub-add、sub-del、template-update）" ;;
+		""|full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update|honk|switch-honk|switch-singbox) ;;
+		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules、proxy、sub-add、sub-del、template-update、honk、switch-honk、switch-singbox）" ;;
 	esac
 	SINGBOX_VERSION="${SINGBOX_VERSION#v}"
 }
@@ -286,48 +315,412 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-choose_mode() {
+singbox_installed() { [ -x "$SB_BIN" ]; }
+singbox_running() { command -v pidof >/dev/null 2>&1 && pidof sing-box >/dev/null 2>&1; }
+singbox_enabled() {
+	if [ "$PLATFORM" = "openwrt" ]; then
+		[ -x "$SB_INIT" ] && "$SB_INIT" enabled >/dev/null 2>&1
+	elif [ "$PLATFORM" = "debian" ]; then
+		command -v systemctl >/dev/null 2>&1 && systemctl is-enabled --quiet sing-box.service >/dev/null 2>&1
+	else
+		return 1
+	fi
+}
+honk_installed() { [ -x "$HONK_CORE" ]; }
+honk_running() { command -v pidof >/dev/null 2>&1 && pidof honk-core >/dev/null 2>&1; }
+honk_enabled() {
+	if [ "$PLATFORM" = "openwrt" ]; then
+		if [ -x "$HONK_INIT" ] && "$HONK_INIT" enabled >/dev/null 2>&1; then return 0; fi
+		command -v uci >/dev/null 2>&1 && [ "$(uci -q get honk.config.enabled 2>/dev/null || true)" = "1" ]
+	elif [ "$PLATFORM" = "debian" ]; then
+		command -v systemctl >/dev/null 2>&1 && systemctl is-enabled --quiet honk.service >/dev/null 2>&1
+	else
+		return 1
+	fi
+}
+engine_status_label() {
+	case "$1" in
+		singbox)
+			if ! singbox_installed; then printf '未安装'
+			elif singbox_running; then printf '运行中'
+			elif singbox_enabled; then printf '已启用（未运行）'
+			else printf '已安装（未启用）'; fi ;;
+		honk)
+			if ! honk_installed; then printf '未安装'
+			elif honk_running; then printf '运行中'
+			elif honk_enabled; then printf '已启用（未运行）'
+			else printf '已安装（未启用）'; fi ;;
+	esac
+}
+explain_engine_conflict() {
+	warn "冲突说明：sing-box（TUN 透明代理）与 honk（TC eBPF 透明代理）不能同时运行。"
+	warn "两者都会接管系统转发流量、DNS 拦截和路由/内核钩子；同时运行会导致流量重复代理或回环、断网和端口冲突。"
+	warn "本脚本始终只保留一个引擎处于启用/运行状态；被停用引擎的配置原样保留，可随时切换回来。"
+}
+
+choose_main_menu() {
 	if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
-		die "非交互环境请指定 full、yacd、yacd-update、rules、proxy、sub-add、sub-del 或 template-update，例如：sh install.sh full"
+		die "非交互环境请指定模式，例如：sh install.sh full（sing-box）或 sh install.sh honk（honk）"
 	fi
 	printf '\n'
 	printf '\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
-	printf '  \033[1;37mproxy-install\033[0m  ·  sing-box 管理菜单\n'
+	printf '  \033[1;37mproxy-install\033[0m  ·  选择代理内核\n'
 	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
-	printf '  \033[1;36m安装与更新\033[0m\n'
-	printf '   \033[1;32m1\033[0m  全量安装 / 更新       sing-box · 配置 · 服务 · 面板\n'
-	printf '   \033[1;32m2\033[0m  恢复 Yacd 图标       仅图标，不动配置与进程\n'
-	printf '   \033[1;32m3\033[0m  更新 Yacd 面板       上游最新构建 + 自动恢复图标\n'
-	printf '  \033[1;36m维护与设置\033[0m\n'
-	printf '   \033[1;32m4\033[0m  手动更新规则集       /tmp 校验后原子替换，不设定时\n'
-	printf '   \033[1;32m5\033[0m  添加代理             GitHub 下载加速（ddyb / ghp / 自定义）\n'
-	printf '  \033[1;36m订阅管理\033[0m\n'
-	printf '   \033[1;32m6\033[0m  添加订阅             新增 provider 并加入现有策略组\n'
-	printf '   \033[1;32m7\033[0m  删除订阅             移除 provider，至少保留一个\n'
-	printf '  \033[1;36m配置管理\033[0m\n'
-	printf '   \033[1;32m8\033[0m  更新配置模板        同步新模板的策略组/规则，保留订阅与密钥\n'
+	printf '   \033[1;32m1\033[0m  sing-box   \033[2m%s\033[0m\n' "$(engine_status_label singbox)"
+	printf '      \033[2mTUN 透明代理 · 28 策略组 · Yacd / LuCI · 规则集缓存\033[0m\n'
+	printf '   \033[1;32m2\033[0m  honk       \033[2m%s\033[0m\n' "$(engine_status_label honk)"
+	printf '      \033[2meBPF 透明代理（实验性）· 标准配置 · doona 面板 :%s\033[0m\n' "$HONK_API_PORT"
+	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
+	printf '   \033[1;32m3\033[0m  切换代理内核（sing-box ↔ honk）\n'
 	printf '   \033[1;32m0\033[0m  退出\n'
 	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
-	if [ -n "$PROXY_PREFIX" ]; then
-		printf '  GitHub 加速代理：\033[1;32m%s\033[0m\n' "$PROXY_PREFIX"
-	else
-		printf '  GitHub 加速代理：\033[2m未选择（默认下载）\033[0m\n'
-	fi
-	printf '\n  请选择 [0-8]: '
+	printf '  \033[1;33m提示：sing-box 与 honk 互斥，同一时间只能运行一个；切换会自动停止并禁用另一个。\033[0m\n'
+	printf '\n  请选择 [0-3]: '
 	local choice=""
 	if [ -r /dev/tty ]; then read -r choice < /dev/tty || true; else read -r choice || true; fi
 	case "$choice" in
-		1) MODE=full ;;
-		2) MODE=yacd ;;
-		3) MODE=yacd-update ;;
-		4) MODE=rules ;;
-		5) MODE=proxy ;;
-		6) MODE=sub-add ;;
-		7) MODE=sub-del ;;
-		8) MODE=template-update ;;
+		1) choose_singbox_menu ;;
+		2) choose_honk_menu ;;
+		3) interactive_switch_engine ;;
 		0|"") exit 0 ;;
-		*) die "无效选择：$choice" ;;
+		*) warn "无效选择：$choice" ;;
 	esac
+}
+
+choose_singbox_menu() {
+	local choice=""
+	while :; do
+		printf '\n'
+		printf '\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
+		printf '  \033[1;37msing-box\033[0m  ·  sing-box 管理菜单  \033[2m(%s)\033[0m\n' "$(engine_status_label singbox)"
+		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
+		printf '  \033[1;36m安装与更新\033[0m\n'
+		printf '   \033[1;32m1\033[0m  全量安装 / 更新       sing-box · 配置 · 服务 · 面板\n'
+		printf '   \033[1;32m2\033[0m  恢复 Yacd 图标       仅图标，不动配置与进程\n'
+		printf '   \033[1;32m3\033[0m  更新 Yacd 面板       上游最新构建 + 自动恢复图标\n'
+		printf '  \033[1;36m维护与设置\033[0m\n'
+		printf '   \033[1;32m4\033[0m  手动更新规则集       /tmp 校验后原子替换，不设定时\n'
+		printf '   \033[1;32m5\033[0m  添加代理             GitHub 下载加速（ddyb / ghp / 自定义）\n'
+		printf '  \033[1;36m订阅管理\033[0m\n'
+		printf '   \033[1;32m6\033[0m  添加订阅             新增 provider 并加入现有策略组\n'
+		printf '   \033[1;32m7\033[0m  删除订阅             移除 provider，至少保留一个\n'
+		printf '  \033[1;36m配置管理\033[0m\n'
+		printf '   \033[1;32m8\033[0m  更新配置模板        同步新模板的策略组/规则，保留订阅与密钥\n'
+		printf '  \033[1;36m内核切换\033[0m\n'
+		printf '   \033[1;32m9\033[0m  切换为 sing-box      停止并禁用 honk，启用并启动 sing-box\n'
+		printf '   \033[1;32m0\033[0m  返回主菜单\n'
+		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
+		if [ -n "$PROXY_PREFIX" ]; then
+			printf '  GitHub 加速代理：\033[1;32m%s\033[0m\n' "$PROXY_PREFIX"
+		else
+			printf '  GitHub 加速代理：\033[2m未选择（默认下载）\033[0m\n'
+		fi
+		printf '\n  请选择 [0-9]: '
+		choice=""
+		if [ -r /dev/tty ]; then read -r choice < /dev/tty || true; else read -r choice || true; fi
+		case "$choice" in
+			1) MODE=full; return 0 ;;
+			2) MODE=yacd; return 0 ;;
+			3) MODE=yacd-update; return 0 ;;
+			4) MODE=rules; return 0 ;;
+			5) manage_proxy; continue ;;
+			6) MODE=sub-add; return 0 ;;
+			7) MODE=sub-del; return 0 ;;
+			8) MODE=template-update; return 0 ;;
+			9)
+				if singbox_installed; then
+					MODE=switch-singbox; return 0
+				else
+					warn "尚未安装 sing-box；请先选择 1 全量安装"
+				fi ;;
+			0|"") return 0 ;;
+			*) warn "无效选择：$choice" ;;
+		esac
+	done
+}
+
+choose_honk_menu() {
+	local choice=""
+	while :; do
+		printf '\n'
+		printf '\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
+		printf '  \033[1;37mhonk\033[0m  ·  honk 管理菜单  \033[2m(%s)\033[0m\n' "$(engine_status_label honk)"
+		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
+		printf '   \033[1;32m1\033[0m  安装 / 更新 honk    标准配置 · 依赖 · 服务 · doona 面板 :%s\n' "$HONK_API_PORT"
+		printf '   \033[1;32m2\033[0m  切换为 honk          停止并禁用 sing-box，启用并启动 honk\n'
+		printf '   \033[1;32m3\033[0m  查看状态与面板地址\n'
+		printf '   \033[1;32m0\033[0m  返回主菜单\n'
+		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
+		printf '  \033[1;33m注意：honk 与 sing-box 互斥，不能同时运行；honk 目前为实验性引擎。\033[0m\n'
+		printf '  \033[2mOpenWrt/ImmortalWrt 25.12+ 或 Debian/Ubuntu（systemd，内核 ≥ 6.12）\033[0m\n'
+		printf '\n  请选择 [0-3]: '
+		choice=""
+		if [ -r /dev/tty ]; then read -r choice < /dev/tty || true; else read -r choice || true; fi
+		case "$choice" in
+			1) MODE=honk; return 0 ;;
+			2)
+				if honk_installed && [ -f "$HONK_CONFIG" ]; then
+					MODE=switch-honk; return 0
+				else
+					warn "尚未安装 honk（或缺少 $HONK_CONFIG）；请先选择 1 安装"
+				fi ;;
+			3) show_honk_status; continue ;;
+			0|"") return 0 ;;
+			*) warn "无效选择：$choice" ;;
+		esac
+	done
+}
+
+interactive_switch_engine() {
+	local target=""
+	if honk_running || honk_enabled; then
+		target="singbox"
+	elif singbox_running || singbox_enabled; then
+		target="honk"
+	elif singbox_installed && honk_installed; then
+		printf '  sing-box 与 honk 均未运行；请输入要切换启动的引擎 [singbox/honk]: '
+		local answer=""
+		if [ -r /dev/tty ]; then read -r answer < /dev/tty || answer=""; else read -r answer || answer=""; fi
+		case "$answer" in
+			singbox) target="singbox" ;;
+			honk) target="honk" ;;
+			*) warn "无效选择：$answer"; return 0 ;;
+		esac
+	elif singbox_installed; then
+		target="singbox"
+	elif honk_installed; then
+		target="honk"
+	else
+		warn "尚未安装 sing-box 或 honk；请先安装其中一个"
+		return 0
+	fi
+	do_switch_engine "$target"
+}
+
+stop_singbox_engine() {
+	if [ "$PLATFORM" = "openwrt" ] && [ -x "$SB_INIT" ]; then
+		"$SB_INIT" stop >/dev/null 2>&1 || true
+	elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+		systemctl stop sing-box.service >/dev/null 2>&1 || true
+	fi
+	local n=0 pids
+	while pidof sing-box >/dev/null 2>&1 && [ "$n" -lt 15 ]; do sleep 1; n=$((n + 1)); done
+	if pidof sing-box >/dev/null 2>&1; then
+		warn "sing-box 在 15 秒内没有退出，将终止其 PID"
+		pids=$(pidof sing-box 2>/dev/null || true)
+		[ -n "$pids" ] && kill $pids >/dev/null 2>&1 || true
+		sleep 1
+	fi
+}
+
+disable_singbox_engine() {
+	if [ "$PLATFORM" = "openwrt" ] && [ -x "$SB_INIT" ]; then
+		"$SB_INIT" disable >/dev/null 2>&1 || true
+	elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+		systemctl disable sing-box.service >/dev/null 2>&1 || true
+	fi
+}
+
+start_singbox_engine() {
+	if [ "$PLATFORM" = "openwrt" ]; then
+		[ -x "$SB_INIT" ] || return 1
+		"$SB_INIT" enable >/dev/null 2>&1 || return 1
+		"$SB_INIT" start >/dev/null 2>&1 || return 1
+	elif [ "$PLATFORM" = "debian" ]; then
+		command -v systemctl >/dev/null 2>&1 || return 1
+		systemctl daemon-reload >/dev/null 2>&1 || return 1
+		systemctl enable sing-box.service >/dev/null 2>&1 || return 1
+		systemctl start sing-box.service >/dev/null 2>&1 || return 1
+	else
+		return 1
+	fi
+	return 0
+}
+
+wait_for_honk() {
+	local n=0
+	while ! pidof honk-core >/dev/null 2>&1 && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
+	pidof honk-core >/dev/null 2>&1
+}
+
+stop_honk_engine() {
+	if [ "$PLATFORM" = "openwrt" ] && [ -x "$HONK_INIT" ]; then
+		"$HONK_INIT" stop >/dev/null 2>&1 || true
+	elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+		systemctl stop honk.service >/dev/null 2>&1 || true
+	fi
+	local n=0 pids
+	while pidof honk-core >/dev/null 2>&1 && [ "$n" -lt 15 ]; do sleep 1; n=$((n + 1)); done
+	if pidof honk-core >/dev/null 2>&1; then
+		warn "honk 在 15 秒内没有退出，将终止其 PID"
+		pids=$(pidof honk-core 2>/dev/null || true)
+		[ -n "$pids" ] && kill $pids >/dev/null 2>&1 || true
+		sleep 1
+	fi
+}
+
+disable_honk_engine() {
+	if [ "$PLATFORM" = "openwrt" ]; then
+		if command -v uci >/dev/null 2>&1; then
+			uci set honk.config.enabled=0 >/dev/null 2>&1 || true
+			uci commit honk >/dev/null 2>&1 || true
+		fi
+		[ -x "$HONK_INIT" ] && "$HONK_INIT" disable >/dev/null 2>&1 || true
+	elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+		systemctl disable honk.service >/dev/null 2>&1 || true
+	fi
+	return 0
+}
+
+enable_start_honk_engine() {
+	if [ "$PLATFORM" = "openwrt" ]; then
+		[ -x "$HONK_INIT" ] || return 1
+		if command -v uci >/dev/null 2>&1; then
+			uci set honk.config.enabled=1 >/dev/null 2>&1 || true
+			uci commit honk >/dev/null 2>&1 || true
+		fi
+		"$HONK_INIT" enable >/dev/null 2>&1 || true
+		"$HONK_INIT" start >/dev/null 2>&1 || return 1
+	elif [ "$PLATFORM" = "debian" ]; then
+		command -v systemctl >/dev/null 2>&1 || return 1
+		systemctl daemon-reload >/dev/null 2>&1 || true
+		systemctl enable honk.service >/dev/null 2>&1 || return 1
+		systemctl start honk.service >/dev/null 2>&1 || return 1
+	else
+		return 1
+	fi
+	wait_for_honk || return 1
+	sleep 1
+	pidof honk-core >/dev/null 2>&1
+}
+
+disable_dae_for_honk() {
+	# honk and dae attach to the same datapath and cannot run at the same time.
+	if [ "$PLATFORM" = "openwrt" ]; then
+		if [ -x /etc/init.d/dae ] && { pidof dae >/dev/null 2>&1 || /etc/init.d/dae enabled >/dev/null 2>&1; }; then
+			warn "honk 与 dae 不能同时运行：正在停止并禁用 dae（配置保留）"
+			/etc/init.d/dae stop >/dev/null 2>&1 || true
+			/etc/init.d/dae disable >/dev/null 2>&1 || true
+		fi
+	elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+		if systemctl is-active --quiet dae.service 2>/dev/null || systemctl is-enabled --quiet dae.service 2>/dev/null; then
+			warn "honk 与 dae 不能同时运行：正在停止并禁用 dae.service（配置保留）"
+			systemctl stop dae.service >/dev/null 2>&1 || true
+			systemctl disable dae.service >/dev/null 2>&1 || true
+		fi
+	fi
+}
+
+do_switch_engine() {
+	local target="$1" prev_engine_active=0
+	explain_engine_conflict
+	case "$target" in
+		honk)
+			honk_installed || die "尚未安装 honk（$HONK_CORE 不存在）；请先运行：sh install.sh honk"
+			[ -f "$HONK_CONFIG" ] || die "未找到 honk 配置 $HONK_CONFIG；请先运行：sh install.sh honk"
+			if singbox_running || singbox_enabled; then prev_engine_active=1; fi
+			if [ "$prev_engine_active" = 1 ]; then
+				say "停止并禁用 sing-box（保留 $SINGBOX_DIR 配置与缓存不变）..."
+				stop_singbox_engine
+				disable_singbox_engine
+			fi
+			disable_dae_for_honk
+			say "启用并启动 honk..."
+			if ! enable_start_honk_engine; then
+				warn "honk 启动失败，正在恢复切换前状态..."
+				stop_honk_engine
+				disable_honk_engine
+				if [ "$prev_engine_active" = 1 ]; then
+					start_singbox_engine >/dev/null 2>&1 || true
+				fi
+				die "honk 启动失败，请检查日志（OpenWrt: logread；Debian/Ubuntu: journalctl -u honk.service）"
+			fi
+			say "已切换到 honk（sing-box 已停止并禁用，配置保留）"
+			flush_dnsmasq_cache
+			show_honk_access_info
+			;;
+		singbox)
+			[ -x "$SB_BIN" ] && [ -f "$SINGBOX_DIR/config.json" ] || die "尚未安装 sing-box 或缺少 $SINGBOX_DIR/config.json；请先运行：sh install.sh full"
+			"$SB_BIN" check -c "$SINGBOX_DIR/config.json" >/dev/null 2>&1 || die "现有 sing-box 配置未通过 sing-box check，已中止切换"
+			if honk_running || honk_enabled; then prev_engine_active=1; fi
+			if [ "$prev_engine_active" = 1 ]; then
+				say "停止并禁用 honk（保留 $HONK_DIR 配置不变）..."
+				stop_honk_engine
+				disable_honk_engine
+			fi
+			say "启用并启动 sing-box..."
+			if ! start_singbox_engine || ! wait_for_singbox || { sleep 1; ! singbox_running; }; then
+				warn "sing-box 启动失败，正在恢复切换前状态..."
+				stop_singbox_engine
+				if [ "$prev_engine_active" = 1 ]; then
+					enable_start_honk_engine >/dev/null 2>&1 || true
+				fi
+				die "sing-box 启动失败，请检查日志（OpenWrt: logread；Debian/Ubuntu: journalctl -u sing-box）"
+			fi
+			say "已切换到 sing-box（honk 已停止并禁用，配置保留）"
+			flush_dnsmasq_cache
+			;;
+		*) die "未知引擎：$target（仅支持 singbox、honk）" ;;
+	esac
+}
+
+flush_dnsmasq_cache() {
+	# sing-box's FakeIP answers (198.19.0.0/16) are cached by dnsmasq with the
+	# router's min_cache_ttl/use_stale_cache; after switching to honk (which
+	# has no FakeIP) those cached answers break router-side DNS downloads.
+	if [ "$PLATFORM" = "openwrt" ] && [ -x /etc/init.d/dnsmasq ]; then
+		/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+		say "已重启 dnsmasq，清除切换前引擎缓存的 DNS（含 FakeIP）"
+	elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+		if systemctl is-active --quiet dnsmasq.service 2>/dev/null; then
+			systemctl restart dnsmasq.service >/dev/null 2>&1 || true
+			say "已重启 dnsmasq，清除切换前引擎缓存的 DNS"
+		elif command -v resolvectl >/dev/null 2>&1; then
+			resolvectl flush-caches >/dev/null 2>&1 || true
+		fi
+	fi
+}
+
+honk_lan_ip() {
+	local ip=""
+	if [ "$PLATFORM" = "openwrt" ] && command -v uci >/dev/null 2>&1; then
+		ip=$(uci -q get network.lan.ipaddr 2>/dev/null || true)
+		ip="${ip%% *}"
+		ip="${ip%%/*}"
+	fi
+	if [ -z "$ip" ]; then
+		ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "src") { print $(i + 1); exit }}' || true)
+	fi
+	printf '%s' "$ip"
+}
+
+show_honk_access_info() {
+	local ip
+	ip=$(honk_lan_ip)
+	[ -n "$ip" ] || ip="<路由器LAN IP>"
+	say "honk 已运行；doona 面板：http://${ip}:${HONK_API_PORT}/ui/（首次打开创建管理员账户）"
+	if [ "$PLATFORM" = "openwrt" ]; then
+		say "LuCI 管理页：服务 → daehonk（luci-app-honk）；日志：logread"
+	else
+		say "服务状态：systemctl status honk.service；日志：journalctl -u honk.service -f"
+	fi
+	say "切回 sing-box：sh install.sh switch-singbox（或在主菜单选择“切换代理内核”）"
+}
+
+show_honk_status() {
+	local ip
+	ip=$(honk_lan_ip)
+	[ -n "$ip" ] || ip="<路由器LAN IP>"
+	printf '\n  honk 状态：%s\n' "$(engine_status_label honk)"
+	printf '  sing-box 状态：%s\n' "$(engine_status_label singbox)"
+	if [ -f "$HONK_CONFIG" ]; then
+		printf '  配置文件：%s\n' "$HONK_CONFIG"
+	else
+		printf '  配置文件：%s（尚未生成）\n' "$HONK_CONFIG"
+	fi
+	printf '  doona 面板：http://%s:%s/ui/\n' "$ip" "$HONK_API_PORT"
+	if [ "$PLATFORM" = "openwrt" ]; then printf '  LuCI：服务 → daehonk\n'; fi
+	printf '  提示：honk 与 sing-box 互斥，只有启用/运行的那个引擎生效。\n'
 }
 
 clear_proxy_env_override() {
@@ -521,7 +914,7 @@ check_platform() {
 		aarch64|arm64) ARCH="arm64" ;;
 		*) die "不支持的 CPU 架构：$m（仅支持 x86_64 和 aarch64）" ;;
 	esac
-	say "系统：${DISTRO_NAME}（${PLATFORM}）；架构：$m → reF1nd linux-${ARCH}-musl"
+	say "系统：${DISTRO_NAME}（${PLATFORM}）；架构：$m"
 }
 
 check_space() {
@@ -566,22 +959,38 @@ snapshot_path() {
 
 rollback_snapshot() {
 	set +e
-	local kind src name
-	# Full-install snapshots own a state.env and may need to stop the new
-	# service before restoring the old binary. Yacd-only snapshots never touch
-	# sing-box, so a failed UI update must keep the live service untouched.
+	local kind src name backup_kind="singbox"
+	# Full-install and honk snapshots own a state.env and may need to stop the
+	# new service before restoring the old binary/config. Yacd-only snapshots
+	# never touch sing-box, so a failed UI update must keep the live service untouched.
 	if [ -f "$BACKUP_DIR/state.env" ]; then
-		if [ "$PLATFORM" = "openwrt" ] && [ -x "$SB_INIT" ]; then
-			"$SB_INIT" stop >/dev/null 2>&1
-		elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
-			systemctl stop sing-box.service >/dev/null 2>&1
-		fi
-		if command -v pidof >/dev/null 2>&1 && pidof sing-box >/dev/null 2>&1; then
-			local pids
-			pids=$(pidof sing-box)
-			# Only stop processes during rollback of the service we just installed.
-			kill $pids >/dev/null 2>&1
-			sleep 1
+		backup_kind=$(sed -n 's/^BACKUP_KIND=//p' "$BACKUP_DIR/state.env" | head -n 1)
+		[ -n "$backup_kind" ] || backup_kind="singbox"
+		if [ "$backup_kind" = "honk" ]; then
+			if [ "$PLATFORM" = "openwrt" ] && [ -x "$HONK_INIT" ]; then
+				"$HONK_INIT" stop >/dev/null 2>&1
+			elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+				systemctl stop honk.service >/dev/null 2>&1
+			fi
+			if command -v pidof >/dev/null 2>&1 && pidof honk-core >/dev/null 2>&1; then
+				local hpids
+				hpids=$(pidof honk-core)
+				kill $hpids >/dev/null 2>&1
+				sleep 1
+			fi
+		else
+			if [ "$PLATFORM" = "openwrt" ] && [ -x "$SB_INIT" ]; then
+				"$SB_INIT" stop >/dev/null 2>&1
+			elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+				systemctl stop sing-box.service >/dev/null 2>&1
+			fi
+			if command -v pidof >/dev/null 2>&1 && pidof sing-box >/dev/null 2>&1; then
+				local pids
+				pids=$(pidof sing-box)
+				# Only stop processes during rollback of the service we just installed.
+				kill $pids >/dev/null 2>&1
+				sleep 1
+			fi
 		fi
 	fi
 	while IFS='|' read -r kind src name; do
@@ -599,12 +1008,68 @@ rollback_snapshot() {
 	if [ -f "$BACKUP_DIR/state.env" ]; then
 		# shellcheck disable=SC1091
 		. "$BACKUP_DIR/state.env"
-		if [ "${WAS_RUNNING:-0}" = 1 ]; then
-			if [ "$PLATFORM" = "openwrt" ] && [ -x "$SB_INIT" ]; then
-				"$SB_INIT" start >/dev/null 2>&1
-			elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
-				systemctl daemon-reload >/dev/null 2>&1
-				systemctl start sing-box.service >/dev/null 2>&1
+		if [ "$backup_kind" = "honk" ]; then
+			# Restore sing-box first if this honk install stopped/disabled it.
+			if [ "${SINGBOX_WAS_ENABLED:-0}" = 1 ]; then
+				if [ "$PLATFORM" = "openwrt" ] && [ -x "$SB_INIT" ]; then
+					"$SB_INIT" enable >/dev/null 2>&1
+				elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+					systemctl enable sing-box.service >/dev/null 2>&1
+				fi
+			fi
+			if [ "${SINGBOX_WAS_RUNNING:-0}" = 1 ]; then
+				if [ "$PLATFORM" = "openwrt" ] && [ -x "$SB_INIT" ]; then
+					"$SB_INIT" start >/dev/null 2>&1
+				elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+					systemctl start sing-box.service >/dev/null 2>&1
+				fi
+			fi
+			# Restore honk's own previously enabled/running state.
+			if [ "${WAS_ENABLED:-0}" = 1 ]; then
+				if [ "$PLATFORM" = "openwrt" ] && [ -x "$HONK_INIT" ]; then
+					if command -v uci >/dev/null 2>&1; then uci set honk.config.enabled=1 >/dev/null 2>&1; uci commit honk >/dev/null 2>&1; fi
+					"$HONK_INIT" enable >/dev/null 2>&1
+				elif [ "$PLATFORM" = "debian" ] && [ -f /lib/systemd/system/honk.service ] && command -v systemctl >/dev/null 2>&1; then
+					systemctl enable honk.service >/dev/null 2>&1
+				fi
+			else
+				if [ "$PLATFORM" = "openwrt" ] && [ -x "$HONK_INIT" ]; then
+					if command -v uci >/dev/null 2>&1; then uci set honk.config.enabled=0 >/dev/null 2>&1; uci commit honk >/dev/null 2>&1; fi
+					"$HONK_INIT" disable >/dev/null 2>&1
+				elif [ "$PLATFORM" = "debian" ] && [ -f /lib/systemd/system/honk.service ] && command -v systemctl >/dev/null 2>&1; then
+					systemctl disable honk.service >/dev/null 2>&1
+				fi
+			fi
+			if [ "${WAS_RUNNING:-0}" = 1 ]; then
+				if [ "$PLATFORM" = "openwrt" ] && [ -x "$HONK_INIT" ]; then
+					"$HONK_INIT" start >/dev/null 2>&1
+				elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+					systemctl start honk.service >/dev/null 2>&1
+				fi
+			fi
+		else
+			if [ "${WAS_RUNNING:-0}" = 1 ]; then
+				if [ "$PLATFORM" = "openwrt" ] && [ -x "$SB_INIT" ]; then
+					"$SB_INIT" start >/dev/null 2>&1
+				elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+					systemctl daemon-reload >/dev/null 2>&1
+					systemctl start sing-box.service >/dev/null 2>&1
+				fi
+			fi
+			# Restore honk if this sing-box install stopped/disabled it.
+			if [ "${HONK_WAS_ENABLED:-0}" = 1 ]; then
+				if [ "$PLATFORM" = "openwrt" ] && [ -x "$HONK_INIT" ]; then
+					"$HONK_INIT" enable >/dev/null 2>&1
+				elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+					systemctl enable honk.service >/dev/null 2>&1
+				fi
+			fi
+			if [ "${HONK_WAS_RUNNING:-0}" = 1 ]; then
+				if [ "$PLATFORM" = "openwrt" ] && [ -x "$HONK_INIT" ]; then
+					"$HONK_INIT" start >/dev/null 2>&1
+				elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+					systemctl start honk.service >/dev/null 2>&1
+				fi
 			fi
 		fi
 	fi
@@ -1587,6 +2052,370 @@ report_multilan_coverage() {
 	fi
 }
 
+check_honk_prerequisites() {
+	local krel major rest minor
+	krel=$(uname -r 2>/dev/null || echo 0.0)
+	major="${krel%%.*}"
+	rest="${krel#*.}"
+	minor="${rest%%[!0-9]*}"
+	case "$major" in ''|*[!0-9]*) major=0 ;; esac
+	case "$minor" in ''|*[!0-9]*) minor=0 ;; esac
+	if [ "$major" -lt 6 ] || { [ "$major" -eq 6 ] && [ "$minor" -lt 12 ]; }; then
+		die "honk 需要 Linux 内核 6.12 及以上，当前内核：$krel（请升级内核或改用 sing-box）"
+	fi
+	say "内核版本：$krel（满足 honk ≥ 6.12 要求）"
+	if [ "$PLATFORM" = "openwrt" ]; then
+		# shellcheck disable=SC1091
+		. /etc/openwrt_release
+		local rel="${DISTRIB_RELEASE:-}" rmaj rrest rmin
+		rmaj="${rel%%.*}"
+		rrest="${rel#*.}"
+		rmin="${rrest%%.*}"
+		case "$rmaj" in ''|*[!0-9]*) rmaj=0 ;; esac
+		case "$rmin" in ''|*[!0-9]*) rmin=0 ;; esac
+		if [ "$rmaj" -lt 25 ] || { [ "$rmaj" -eq 25 ] && [ "$rmin" -lt 12 ]; }; then
+			die "honk 的 daeuniverse 软件源仅支持 OpenWrt/ImmortalWrt 25.12 及以上，当前：${DISTRIB_DESCRIPTION:-$rel}"
+		fi
+		command -v apk >/dev/null 2>&1 || die "未找到 apk（需要 OpenWrt 25.x）"
+		case "${DISTRIB_ARCH:-}" in
+			aarch64_cortex-a53|aarch64_cortex-a72|aarch64_cortex-a76|aarch64_generic|x86_64) ;;
+			*) warn "OpenWrt 软件包架构 ${DISTRIB_ARCH:-未知} 可能不在 honk 软件源支持列表（aarch64_cortex-a53/-a72/-a76、aarch64_generic、x86_64）；继续尝试" ;;
+		esac
+	else
+		command -v apt-get >/dev/null 2>&1 || die "未找到 apt-get"
+	fi
+}
+
+ensure_honk_dependencies_debian() {
+	local missing="" pkg status
+	for pkg in curl ca-certificates; do
+		status=$(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null || true)
+		case "$status" in
+			*"install ok installed"*) ;;
+			*) missing="$missing $pkg" ;;
+		esac
+	done
+	if [ -n "$missing" ]; then
+		say "安装缺失依赖（apt）：$missing"
+		DEBIAN_FRONTEND=noninteractive apt-get update -qq || die "apt-get update 失败"
+		# Intentionally word-split the package list.
+		# shellcheck disable=SC2086
+		DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $missing || die "apt-get 安装依赖失败"
+	fi
+}
+
+install_honk_packages() {
+	if [ "$PLATFORM" = "openwrt" ]; then
+		# shellcheck disable=SC1091
+		. /etc/openwrt_release
+		local rel="${DISTRIB_RELEASE:-}" feed_base feed_arch target id desc tmp
+		feed_arch="${DISTRIB_ARCH:-}"
+		target="${DISTRIB_TARGET:-}"
+		id="${DISTRIB_ID:-}"
+		desc="${DISTRIB_DESCRIPTION:-}"
+		[ -n "$rel" ] && [ -n "$feed_arch" ] || die "无法读取 OpenWrt 版本/架构信息（/etc/openwrt_release）"
+		feed_base="${HONK_OPENWRT_FEED}/${rel%.*}"
+		mkdir -p /etc/apk/keys /etc/apk/repositories.d || die "无法创建 apk 配置目录"
+		say "下载 daeuniverse apk 签名公钥..."
+		fetch_file "${HONK_OPENWRT_FEED}/public-key.pem" /etc/apk/keys/daeuniverse.pem 60 || die "下载 daeuniverse 签名公钥失败"
+		chmod 0644 /etc/apk/keys/daeuniverse.pem
+		tmp="/etc/apk/repositories.d/daeuniverse.list.proxy-install.$$"
+		{
+			printf '@daeuniverse %s/packages/%s/packages.adb\n' "$feed_base" "$feed_arch"
+			case "$id$desc" in
+				*ImmortalWrt*) ;;
+				*) printf '@daeuniverse %s/kmods/%s/%s/packages.adb\n' "$feed_base" "$rel" "$target" ;;
+			esac
+		} > "$tmp" || { rm -f "$tmp"; die "写入 daeuniverse 软件源失败"; }
+		chmod 0644 "$tmp"
+		mv -f "$tmp" /etc/apk/repositories.d/daeuniverse.list || { rm -f "$tmp"; die "替换 daeuniverse 软件源失败"; }
+		say "更新 apk 软件源索引..."
+		apk update || die "apk update 失败，请检查网络与 daeuniverse 软件源"
+		say "安装 honk 与 LuCI 界面（@daeuniverse）..."
+		if ! apk add honk@daeuniverse luci-app-honk@daeuniverse luci-i18n-daeuniverse-zh-cn@daeuniverse; then
+			warn "包含中文 LuCI 语言包的安装失败，重试仅安装 honk 与 luci-app-honk..."
+			apk add honk@daeuniverse luci-app-honk@daeuniverse || die "apk 安装 honk 失败，请检查 daeuniverse 软件源与内核版本"
+		fi
+		[ -x "$HONK_CORE" ] || die "honk 安装后未找到 $HONK_CORE"
+		[ -x "$HONK_INIT" ] || warn "honk 安装后未找到 $HONK_INIT（服务脚本）"
+	else
+		ensure_honk_dependencies_debian
+		mkdir -p /etc/apt/sources.list.d /usr/share/keyrings || die "无法创建 APT 配置目录"
+		say "下载 Dae Universe APT 源与签名密钥..."
+		fetch_file "$HONK_APT_SOURCES_URL" "$HONK_APT_SOURCES_FILE" 60 || die "下载 Dae Universe APT 源配置失败"
+		grep -q 'daeuniverse.pages.dev/apt' "$HONK_APT_SOURCES_FILE" || die "APT 源配置内容异常（未包含 daeuniverse 软件源地址）"
+		chmod 0644 "$HONK_APT_SOURCES_FILE"
+		fetch_file "$HONK_APT_KEY_URL" "$HONK_APT_KEY_FILE" 60 || die "下载 Dae Universe APT 签名密钥失败"
+		chmod 0644 "$HONK_APT_KEY_FILE"
+		say "更新 APT 索引并安装 honk..."
+		DEBIAN_FRONTEND=noninteractive apt-get update || die "apt-get update 失败，请检查网络与 Dae Universe 软件源"
+		DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends honk || die "apt 安装 honk 失败，请检查内核版本（需 ≥ 6.12）与软件源"
+		[ -x "$HONK_CORE" ] || die "honk 安装后未找到 $HONK_CORE"
+	fi
+}
+
+honk_subscription_url_ok() {
+	case "$1" in
+		http://?*|https://?*) ;;
+		*) return 1 ;;
+	esac
+	if printf '%s' "$1" | grep -q "[[:space:]']"; then return 1; fi
+	return 0
+}
+
+prompt_for_honk_subscription() {
+	# prompt_for_honk_subscription <output-file>; URL is written to a root-only file.
+	local outfile="$1" url="" attempts=0
+	url="${PROXY_INSTALL_SUBSCRIPTION_URL:-${SINGBOX_INSTALL_SUBSCRIPTION_URL:-${OP_SINGBOX_SUBSCRIPTION_URL:-}}}"
+	if [ -n "$url" ]; then
+		honk_subscription_url_ok "$url" || die "PROXY_INSTALL_SUBSCRIPTION_URL 格式无效（需要 http:// 或 https://，且不含空白或单引号）"
+		printf '%s\n' "$url" > "$outfile" || die "写入订阅地址临时文件失败"
+		chmod 0600 "$outfile" 2>/dev/null || true
+		return 0
+	fi
+	if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
+		die "首次安装 honk 需要订阅地址：交互运行会提示输入，非交互请设置 PROXY_INSTALL_SUBSCRIPTION_URL"
+	fi
+	while [ "$attempts" -lt 3 ]; do
+		attempts=$((attempts + 1))
+		printf '\n[proxy-install] honk 首次配置：请输入订阅 URL（写入 /etc/honk/config.dae，输入会显示以便核对）\n' > /dev/tty
+		printf '订阅 URL: ' > /dev/tty
+		url=""
+		IFS= read -r url < /dev/tty || url=""
+		if honk_subscription_url_ok "$url"; then
+			printf '%s\n' "$url" > "$outfile" || die "写入订阅地址临时文件失败"
+			chmod 0600 "$outfile" 2>/dev/null || true
+			return 0
+		fi
+		warn "订阅 URL 格式无效（需要 http:// 或 https://，且不含空白或单引号），请重试"
+	done
+	die "未输入有效的订阅 URL，honk 安装已中止"
+}
+
+prompt_for_honk_intranet_subscription() {
+	# prompt_for_honk_intranet_subscription <output-file>
+	# Optional second subscription ("内网"). Writes an empty file to omit it.
+	local outfile="$1" url=""
+	url="${PROXY_INSTALL_HONK_INTRANET_SUBSCRIPTION_URL:-}"
+	if [ -n "$url" ]; then
+		honk_subscription_url_ok "$url" || die "PROXY_INSTALL_HONK_INTRANET_SUBSCRIPTION_URL 格式无效（需要 http:// 或 https://，且不含空白或单引号）"
+		printf '%s\n' "$url" > "$outfile" || die "写入内网订阅地址临时文件失败"
+		chmod 0600 "$outfile" 2>/dev/null || true
+		return 0
+	fi
+	if [ -n "${PROXY_INSTALL_HONK_INTRANET_SUBSCRIPTION_URL+x}" ]; then
+		# Explicitly set to empty string: omit the optional intranet subscription.
+		: > "$outfile"
+		return 0
+	fi
+	if [ -r /dev/tty ] && [ -w /dev/tty ]; then
+		printf '\n[proxy-install] 可选：内网订阅 URL（配置中的“内网”订阅，直接回车跳过）\n' > /dev/tty
+		printf '内网订阅 URL [可留空]: ' > /dev/tty
+		url=""
+		IFS= read -r url < /dev/tty || url=""
+		if [ -n "$url" ] && ! honk_subscription_url_ok "$url"; then
+			warn "内网订阅 URL 格式无效，已跳过（可稍后手动编辑 $HONK_CONFIG）"
+			url=""
+		fi
+	fi
+	printf '%s\n' "$url" > "$outfile" || die "写入内网订阅地址临时文件失败"
+	chmod 0600 "$outfile" 2>/dev/null || true
+}
+
+detect_honk_lan_iface() {
+	local iface=""
+	if [ -n "${PROXY_INSTALL_HONK_LAN_IFACE+x}" ]; then
+		iface="$PROXY_INSTALL_HONK_LAN_IFACE"
+		case "$iface" in
+			none|direct) iface="" ;;
+		esac
+		printf '%s' "$iface"
+		return 0
+	fi
+	if [ "$PLATFORM" = "openwrt" ]; then
+		if command -v uci >/dev/null 2>&1; then
+			iface=$(uci -q get network.lan.device 2>/dev/null || true)
+			[ -n "$iface" ] || iface=$(uci -q get network.lan.ifname 2>/dev/null || true)
+			iface="${iface%% *}"
+		fi
+		if [ -z "$iface" ] && [ -d /sys/class/net/br-lan ]; then iface="br-lan"; fi
+	else
+		if [ -d /sys/class/net/br-lan ]; then
+			iface="br-lan"
+		elif [ -d /sys/class/net/br0 ]; then
+			iface="br0"
+		fi
+	fi
+	if [ -z "$iface" ]; then
+		if [ -r /dev/tty ] && [ -w /dev/tty ]; then
+			printf '\n[proxy-install] 未能自动识别 honk 的 LAN 接口。当前接口：\n' > /dev/tty
+			ip -o link show 2>/dev/null | awk -F': ' '{ sub(/@.*/, "", $2); if ($2 != "lo") print "  " $2 }' > /dev/tty 2>/dev/null || true
+			printf 'LAN 接口名（直接回车=仅本机出站模式，不拦截 LAN 转发流量）: ' > /dev/tty
+			iface=""
+			IFS= read -r iface < /dev/tty || iface=""
+		else
+			warn "未能自动识别 LAN 接口；honk 将采用仅本机出站模式（不拦截 LAN 转发）。可在 /etc/honk/config.dae 填写 lan_interface"
+			iface=""
+		fi
+	fi
+	case "$iface" in
+		none|direct) iface="" ;;
+	esac
+	printf '%s' "$iface"
+}
+
+prepare_honk_config() {
+	local data_dir sub_url="" intranet_url="" lan_iface geo_prefix tmp line scope
+	if [ "$PLATFORM" = "openwrt" ]; then data_dir="/etc/honk"; else data_dir="/var/lib/honk"; fi
+	if [ -f "$HONK_CONFIG" ]; then
+		if [ "${PROXY_INSTALL_HONK_REPLACE_CONFIG:-0}" = "1" ]; then
+			say "PROXY_INSTALL_HONK_REPLACE_CONFIG=1：备份后将用标准模板重建 $HONK_CONFIG"
+		else
+			say "检测到现有 honk 配置，保留不覆盖：$HONK_CONFIG（如需按标准模板重建请设置 PROXY_INSTALL_HONK_REPLACE_CONFIG=1）"
+			return 0
+		fi
+	fi
+	[ -f "$ASSET_DIR/honk/config.dae" ] || die "缺少 honk 配置模板：$ASSET_DIR/honk/config.dae"
+	prompt_for_honk_subscription "$WORK_DIR/honk-subscription-url"
+	sub_url=$(cat "$WORK_DIR/honk-subscription-url" 2>/dev/null || true)
+	rm -f "$WORK_DIR/honk-subscription-url"
+	[ -n "$sub_url" ] || die "未获取到有效的订阅 URL"
+	prompt_for_honk_intranet_subscription "$WORK_DIR/honk-intranet-subscription-url"
+	intranet_url=$(cat "$WORK_DIR/honk-intranet-subscription-url" 2>/dev/null || true)
+	rm -f "$WORK_DIR/honk-intranet-subscription-url"
+	lan_iface=$(detect_honk_lan_iface)
+	if [ -n "$lan_iface" ] && [ ! -d "/sys/class/net/$lan_iface" ]; then
+		warn "指定的 LAN 接口 $lan_iface 当前不存在；请安装后检查 $HONK_CONFIG 的 lan_interface"
+	fi
+	geo_prefix="${PROXY_PREFIX:-https://gh-proxy.com/}"
+	mkdir -p "$HONK_DIR" "$data_dir" || die "无法创建 honk 目录"
+	chmod 0700 "$HONK_DIR" "$data_dir" 2>/dev/null || true
+	tmp="${HONK_CONFIG}.proxy-install.$$"
+	awk -v suburl="$sub_url" -v intranet="$intranet_url" -v lan="$lan_iface" -v data="$data_dir" -v geo="$geo_prefix" -v port="$HONK_API_PORT" '
+		function repl(s, key, val,   out, i) {
+			out = ""
+			while ((i = index(s, key)) > 0) {
+				out = out substr(s, 1, i - 1) val
+				s = substr(s, i + length(key))
+			}
+			return out s
+		}
+		{
+			if (index($0, "__LAN_IFACE__") > 0) {
+				if (lan == "") {
+					print "    # lan_interface 未设置：仅拦截本机出站流量（如需拦截 LAN 转发流量，请改为 lan_interface: <接口名>）"
+				} else {
+					print repl($0, "__LAN_IFACE__", lan)
+				}
+				next
+			}
+			if (index($0, "__INTRANET_SUBSCRIPTION_URL__") > 0) {
+				if (intranet == "") next
+				print repl($0, "__INTRANET_SUBSCRIPTION_URL__", intranet)
+				next
+			}
+			line = $0
+			line = repl(line, "__SUBSCRIPTION_URL__", suburl)
+			line = repl(line, "__DATA_DIR__", data)
+			line = repl(line, "__GEO_PROXY__", geo)
+			line = repl(line, "__HONK_API_PORT__", port)
+			print line
+		}
+	' "$ASSET_DIR/honk/config.dae" > "$tmp" || { rm -f "$tmp"; die "生成 honk 配置失败"; }
+	if grep -q '__[A-Z_]*__' "$tmp"; then
+		rm -f "$tmp"
+		die "honk 配置模板占位符未完全替换"
+	fi
+	chmod 0600 "$tmp" || { rm -f "$tmp"; die "设置 honk 配置权限失败"; }
+	mv -f "$tmp" "$HONK_CONFIG" || { rm -f "$tmp"; die "写入 honk 配置失败"; }
+	if [ -n "$intranet_url" ]; then scope="sub 与 内网"; else scope="仅 sub"; fi
+	if [ -n "$lan_iface" ]; then
+		say "已生成 honk 标准配置：$HONK_CONFIG（LAN 接口：$lan_iface；订阅：$scope；URL 不写入脚本日志）"
+	else
+		say "已生成 honk 标准配置：$HONK_CONFIG（未设置 LAN 接口，仅本机出站；订阅：$scope；URL 不写入脚本日志）"
+	fi
+}
+
+verify_honk_panel() {
+	[ -n "${WORK_DIR:-}" ] || return 1
+	fetch_file "http://127.0.0.1:${HONK_API_PORT}/ui/" "$WORK_DIR/doona-check.html" 5
+}
+
+wait_for_honk_panel() {
+	local n=0
+	while [ "$n" -lt 30 ]; do
+		if verify_honk_panel; then return 0; fi
+		sleep 1
+		n=$((n + 1))
+	done
+	return 1
+}
+
+do_honk() {
+	[ -z "$CONFIG_PACKAGE" ] || die "honk 模式不接受 --config"
+	if [ "$PLATFORM" = "debian" ]; then
+		command -v systemctl >/dev/null 2>&1 || die "Debian/Ubuntu 安装 honk 需要 systemd（systemctl 未找到）"
+		[ -d /run/systemd/system ] || die "当前未由 systemd 启动（如容器/WSL）；无法安装/管理 honk 服务"
+	fi
+	check_honk_prerequisites
+	check_space 120000
+	check_route
+	# Clear stale DNS answers from a previously running engine before downloads.
+	if honk_running || singbox_running; then flush_dnsmasq_cache; fi
+	prepare_workdir
+	init_backup
+	say "备份现有文件到 $BACKUP_DIR"
+	if [ "$PLATFORM" = "openwrt" ]; then
+		snapshot_path "/etc/apk/keys/daeuniverse.pem" "daeuniverse.pem"
+		snapshot_path "/etc/apk/repositories.d/daeuniverse.list" "daeuniverse.list"
+		snapshot_path "/etc/config/honk" "uci-honk"
+	else
+		snapshot_path "$HONK_APT_KEY_FILE" "daeuniverse-archive-goose.gpg"
+		snapshot_path "$HONK_APT_SOURCES_FILE" "daeuniverse.sources"
+	fi
+	snapshot_path "$HONK_CONFIG" "honk-config.dae"
+	snapshot_path "/etc/sysctl.d/99-singbox.conf" "99-singbox.conf"
+	if honk_running; then WAS_RUNNING=1; else WAS_RUNNING=0; fi
+	if honk_enabled; then WAS_ENABLED=1; else WAS_ENABLED=0; fi
+	if singbox_running; then SINGBOX_WAS_RUNNING=1; else SINGBOX_WAS_RUNNING=0; fi
+	if singbox_enabled; then SINGBOX_WAS_ENABLED=1; else SINGBOX_WAS_ENABLED=0; fi
+	printf 'BACKUP_KIND=honk\nWAS_RUNNING=%s\nWAS_ENABLED=%s\nSINGBOX_WAS_RUNNING=%s\nSINGBOX_WAS_ENABLED=%s\n' \
+		"$WAS_RUNNING" "$WAS_ENABLED" "$SINGBOX_WAS_RUNNING" "$SINGBOX_WAS_ENABLED" > "$BACKUP_DIR/state.env"
+
+	ROLLBACK_ARMED=1
+	install_honk_packages
+	prepare_honk_config
+	install_file "$ASSET_DIR/sysctl/99-singbox.conf" "/etc/sysctl.d/99-singbox.conf" 0644
+	if command -v sysctl >/dev/null 2>&1; then
+		sysctl -p /etc/sysctl.d/99-singbox.conf >/dev/null 2>&1 || warn "sysctl 设置应用返回非零（当前内核可能已设置）"
+	fi
+
+	explain_engine_conflict
+	if singbox_running || singbox_enabled; then
+		say "停止并禁用 sing-box（保留 $SINGBOX_DIR 配置与缓存不变）..."
+		stop_singbox_engine
+		disable_singbox_engine
+	fi
+	disable_dae_for_honk
+	say "启用并启动 honk..."
+	if ! enable_start_honk_engine; then
+		die "honk 启动失败，请检查日志（OpenWrt: logread；Debian/Ubuntu: journalctl -u honk.service）"
+	fi
+	flush_dnsmasq_cache
+	if wait_for_honk_panel; then
+		say "doona 面板已响应：http://127.0.0.1:${HONK_API_PORT}/ui/"
+	else
+		warn "honk 进程已启动，但本机访问 doona 面板 http://127.0.0.1:${HONK_API_PORT}/ui/ 未成功（可能仍在初始化，请稍后手动打开）"
+	fi
+	if [ "$PLATFORM" = "openwrt" ]; then
+		if [ -x /etc/init.d/rpcd ]; then /etc/init.d/rpcd restart >/dev/null 2>&1 || warn "rpcd 重启失败"; fi
+		rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null || true
+	fi
+	ROLLBACK_ARMED=0
+	say "honk 安装完成并已激活；备份：$BACKUP_DIR"
+	show_honk_access_info
+}
+
 do_full() {
 	if [ "$PLATFORM" = "debian" ]; then
 		command -v systemctl >/dev/null 2>&1 || die "Debian/Ubuntu 全量安装需要 systemd（systemctl 未找到）"
@@ -1619,7 +2448,10 @@ do_full() {
 		if systemctl is-enabled --quiet sing-box.service >/dev/null 2>&1; then WAS_ENABLED=1; else WAS_ENABLED=0; fi
 	fi
 	if pidof sing-box >/dev/null 2>&1; then WAS_RUNNING=1; else WAS_RUNNING=0; fi
-	printf 'WAS_RUNNING=%s\nWAS_ENABLED=%s\n' "$WAS_RUNNING" "$WAS_ENABLED" > "$BACKUP_DIR/state.env"
+	if honk_running; then HONK_WAS_RUNNING=1; else HONK_WAS_RUNNING=0; fi
+	if honk_enabled; then HONK_WAS_ENABLED=1; else HONK_WAS_ENABLED=0; fi
+	printf 'BACKUP_KIND=singbox\nWAS_RUNNING=%s\nWAS_ENABLED=%s\nHONK_WAS_RUNNING=%s\nHONK_WAS_ENABLED=%s\n' \
+		"$WAS_RUNNING" "$WAS_ENABLED" "$HONK_WAS_RUNNING" "$HONK_WAS_ENABLED" > "$BACKUP_DIR/state.env"
 
 	download_binary
 
@@ -1628,6 +2460,12 @@ do_full() {
 	ROLLBACK_ARMED=1
 	if [ -z "$CONFIG_PACKAGE" ] && [ -f "$SINGBOX_DIR/config.json" ]; then
 		"$WORK_DIR/new-binary/sing-box" check -c "$SINGBOX_DIR/config.json" >/dev/null 2>&1 || die "现有配置未通过 sing-box check，已终止，不改动当前服务"
+	fi
+	if [ "$HONK_WAS_RUNNING" = 1 ] || [ "$HONK_WAS_ENABLED" = 1 ]; then
+		explain_engine_conflict
+		say "停止并禁用 honk（保留 $HONK_DIR 配置不变，可随时切回）..."
+		stop_honk_engine
+		disable_honk_engine
 	fi
 	stop_old_service_if_running
 
@@ -1669,6 +2507,7 @@ do_full() {
 		else
 			pidof sing-box >/dev/null 2>&1 || die "sing-box 启动后退出，请检查 journalctl -u sing-box"
 		fi
+		flush_dnsmasq_cache
 		say "sing-box 运行中，PID: $(pidof sing-box)"
 	else
 		warn "全量组件已安装，但未部署真实 config.json；sing-box 服务未启用/未启动。"
@@ -1740,18 +2579,12 @@ do_rules_update() {
 parse_args "$@"
 require_root
 check_platform
-# Show the interactive menu before bootstrapping when no mode was supplied.
-# This lets option 5 persist a GitHub proxy and apply it to the source-package
-# download itself within the same invocation.
+# Show the engine-selection menu before bootstrapping when no mode was supplied.
+# GitHub proxy selection inside the sing-box menu persists immediately and is
+# applied to the source-package download within the same invocation.
 if [ -z "$MODE" ]; then
-	while :; do
-		choose_mode
-		if [ "$MODE" = "proxy" ]; then
-			manage_proxy
-			MODE=""
-			continue
-		fi
-		break
+	while [ -z "$MODE" ]; do
+		choose_main_menu
 	done
 fi
 if [ "$MODE" = "proxy" ]; then
@@ -1759,7 +2592,7 @@ if [ "$MODE" = "proxy" ]; then
 	exit 0
 fi
 case "$MODE" in
-	sub-add|sub-del) ;;
+	sub-add|sub-del|switch-singbox|switch-honk) ;;
 	*) bootstrap_if_needed "$@" ;;
 esac
 case "$MODE" in
@@ -1770,5 +2603,8 @@ case "$MODE" in
 	sub-add) do_sub_add ;;
 	sub-del) do_sub_del ;;
 	template-update) do_template_update ;;
+	honk) do_honk ;;
+	switch-honk) do_switch_engine honk ;;
+	switch-singbox) do_switch_engine singbox ;;
 	*) die "无效模式：$MODE" ;;
 esac
