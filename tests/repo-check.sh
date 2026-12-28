@@ -158,6 +158,13 @@ grep -q '0.0.0.0:9527' README.md || fail "README must document honk doona port 9
 if grep -q '0.0.0.0:9090' assets/honk/config.dae; then fail "honk template must not reuse sing-box API port 9090"; fi
 grep -q 'policy: score' assets/honk/config.dae || fail "honk standard template Final score policy missing"
 grep -q '^    Steam {' assets/honk/config.dae || fail "honk standard template service groups missing"
+grep -q 'domain(suffix: steamcontent.com) -> direct' assets/honk/config.dae || fail "Steam download CDN direct rule missing"
+grep -q 'domain(suffix: steampipe.akamaized.net) -> direct' assets/honk/config.dae || fail "Steam steampipe direct rule missing"
+grep -q 'domain(suffix: edge.steam-dns.top.comcast.net) -> direct' assets/honk/config.dae || fail "Steam edgecast direct rule missing"
+grep -q 'qname(suffix: steamcontent.com, suffix: steampipe.akamaized.net.*) -> local' assets/honk/config.dae || fail "Steam CDN domestic DNS rule missing"
+line_steam_dl=$(grep -nF 'domain(suffix: steamcontent.com) -> direct' assets/honk/config.dae | head -n 1 | cut -d: -f1)
+line_steam_proxy=$(grep -nF 'domain(geosite: steam) -> Steam' assets/honk/config.dae | head -n 1 | cut -d: -f1)
+[ -n "$line_steam_dl" ] && [ -n "$line_steam_proxy" ] && [ "$line_steam_dl" -lt "$line_steam_proxy" ] || fail "Steam direct CDN rules must precede steam proxy rule"
 grep -q 'HONK_API_PORT="9527"' install.sh || fail "honk API port constant missing"
 grep -q '^do_honk()' install.sh || fail "honk install routine missing"
 grep -q 'switch-honk) do_switch_engine honk' install.sh || fail "switch-honk dispatch missing"

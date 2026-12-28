@@ -102,6 +102,8 @@ dns {
             qtype(aaaa) -> reject
             qname(geosite: category-ads-all) -> reject
             qname(suffix: googleapis.cn, suffix: xn--ngstr-lra8j.com) -> remote
+            # Steam 下载 CDN 使用国内 DNS 解析，返回就近 CDN 节点
+            qname(suffix: steamcontent.com, suffix: steampipe.akamaized.net, suffix: steampipe-kr.akamaized.net, suffix: steampipe-partner.akamaized.net, suffix: steam.eca.qtlglb.com, suffix: steam.naeu.qtlglb.com, suffix: steam.ru.qtlglb.com, suffix: edge.steam-dns.top.comcast.net) -> local
             qname(geosite: cn, geosite: microsoft@cn, geosite: apple@cn, geosite: private) -> local
             fallback: remote
         }
@@ -139,6 +141,15 @@ routing {
     domain(geosite: apple@cn) -> direct
     domain(geosite: apple) -> Apple
     domain(geosite: telegram) -> Telegram
+    # Steam 游戏下载 CDN 直连（商店/社区/登录等仍走 Steam 组）
+    domain(suffix: steamcontent.com) -> direct
+    domain(suffix: steampipe.akamaized.net) -> direct
+    domain(suffix: steampipe-kr.akamaized.net) -> direct
+    domain(suffix: steampipe-partner.akamaized.net) -> direct
+    domain(suffix: steam.eca.qtlglb.com) -> direct
+    domain(suffix: steam.naeu.qtlglb.com) -> direct
+    domain(suffix: steam.ru.qtlglb.com) -> direct
+    domain(suffix: edge.steam-dns.top.comcast.net) -> direct
     domain(geosite: steam@cn) -> direct
     domain(geosite: steam) -> Steam
     # 国外测速站点统一走 Proxy，避免落到 fallback: Final 测出另一个节点
