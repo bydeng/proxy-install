@@ -1,0 +1,227 @@
+/* Policy-group icons for the mihomo Yacd dashboard.
+   Source icon set: Qure Color by Koolson (https://github.com/Koolson/Qure).
+   Icons are stored locally under assets/policy-icons/. */
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="节点选择"],
+#app [class*="group/card-header"] > span[title="节点选择"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Proxy.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="手动切换"],
+#app [class*="group/card-header"] > span[title="手动切换"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Static.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="AI节点"],
+#app [class*="group/card-header"] > span[title="AI节点"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Bot.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="油管视频"],
+#app [class*="group/card-header"] > span[title="油管视频"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/YouTube.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="谷歌服务"],
+#app [class*="group/card-header"] > span[title="谷歌服务"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Google_Search.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="GitHub"],
+#app [class*="group/card-header"] > span[title="GitHub"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/GitHub.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="微软云盘"],
+#app [class*="group/card-header"] > span[title="微软云盘"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/OneDrive.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="微软服务"],
+#app [class*="group/card-header"] > span[title="微软服务"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Microsoft.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="苹果服务"],
+#app [class*="group/card-header"] > span[title="苹果服务"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Apple.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="电报消息"],
+#app [class*="group/card-header"] > span[title="电报消息"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Telegram.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="游戏平台"],
+#app [class*="group/card-header"] > span[title="游戏平台"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Steam.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="日本节点"],
+#app [class*="group/card-header"] > span[title="日本节点"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Japan.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="香港节点"],
+#app [class*="group/card-header"] > span[title="香港节点"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Hong_Kong.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="台湾节点"],
+#app [class*="group/card-header"] > span[title="台湾节点"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Taiwan.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="狮城节点"],
+#app [class*="group/card-header"] > span[title="狮城节点"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Singapore.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="韩国节点"],
+#app [class*="group/card-header"] > span[title="韩国节点"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Korea.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="德国节点"],
+#app [class*="group/card-header"] > span[title="德国节点"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Germany.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="美国节点"],
+#app [class*="group/card-header"] > span[title="美国节点"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/United_States.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="日本自动"],
+#app [class*="group/card-header"] > span[title="日本自动"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/JP.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="香港自动"],
+#app [class*="group/card-header"] > span[title="香港自动"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/HK.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="台湾自动"],
+#app [class*="group/card-header"] > span[title="台湾自动"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/TW.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="狮城自动"],
+#app [class*="group/card-header"] > span[title="狮城自动"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/SG.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="韩国自动"],
+#app [class*="group/card-header"] > span[title="韩国自动"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/KR.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="德国自动"],
+#app [class*="group/card-header"] > span[title="德国自动"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/DE.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="美国自动"],
+#app [class*="group/card-header"] > span[title="美国自动"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/US.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="自动选择"],
+#app [class*="group/card-header"] > span[title="自动选择"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Auto.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="漏网之鱼"],
+#app [class*="group/card-header"] > span[title="漏网之鱼"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Final.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="GLOBAL"],
+#app [class*="group/card-header"] > span[title="GLOBAL"] {
+  padding-left: 30px;
+  background-image: url("./assets/policy-icons/Global.png");
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+}

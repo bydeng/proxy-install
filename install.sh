@@ -1810,6 +1810,9 @@ install_mihomo_ui() {
 		rm -rf "$stage/metacubexd"
 	fi
 	[ -f "$stage/index.html" ] || die "面板资源不完整：$name"
+	if [ "$name" = "yacd" ]; then
+		inject_mihomo_yacd "$stage"
+	fi
 	mkdir -p "$MIHOMO_DIR" || die "无法创建 $MIHOMO_DIR"
 	rm -rf "$old"
 	mv "$stage" "$old" || die "切换面板资源失败"
@@ -2782,8 +2785,10 @@ stop_old_service_if_running() {
 }
 
 strip_old_style() {
-	awk '
-	BEGIN { open_tag="<style id=\"sing-box-policy-icons\">"; close_tag="</style>"; olen=length(open_tag); clen=length(close_tag); skip=0 }
+	# strip_old_style <index-file> [style-id]
+	local id="${2:-sing-box-policy-icons}"
+	awk -v style_id="$id" '
+	BEGIN { open_tag="<style id=\"" style_id "\">"; close_tag="</style>"; olen=length(open_tag); clen=length(close_tag); skip=0 }
 	{
 		if (skip) {
 			p=index($0, close_tag)
@@ -2811,21 +2816,22 @@ strip_old_style() {
 }
 
 insert_style() {
-	# insert_style <css-file> <index-file> > result
-	awk -v cssfile="$1" '
+	# insert_style <css-file> <index-file> [style-id] > result
+	local cssfile="$1" indexfile="$2" id="${3:-sing-box-policy-icons}"
+	awk -v cssfile="$cssfile" -v style_id="$id" '
 	FNR==NR { style = style $0 "\n"; next }
 	{
 		p=index($0, "</head>")
 		if (!done && p > 0) {
 			prefix=substr($0, 1, p - 1)
 			if (prefix ~ /[^ \t\r]/) printf "%s\n", prefix
-			printf "%s\n", "<style id=\"sing-box-policy-icons\">"
+			printf "%s\n", "<style id=\"" style_id "\">"
 			printf "%s", style
 			printf "%s\n", "</style>"
 			print substr($0, p)
 			done=1
 		} else print
-	}' "$1" "$2"
+	}' "$cssfile" "$indexfile"
 }
 
 inject_yacd() {
@@ -2874,6 +2880,54 @@ inject_yacd() {
 	local count=0 icon
 	for icon in "$icons"/*.png; do [ -f "$icon" ] && count=$((count + 1)); done
 	say "Yacd 图标已注入：${count} 个 PNG / $(grep -c 'background-image:' "$new" || true) 条映射；index md5=$md5"
+}
+
+inject_mihomo_yacd() {
+	# inject_mihomo_yacd <ui-dir>: inject local policy-group icons into the
+	# mihomo Yacd dashboard (MetaCubeXD/Zashboard already render config icons).
+	local ui="$1" css="$ASSET_DIR/mihomo/policy-icons.css" icons="$ASSET_DIR/yacd/policy-icons"
+	local style_id="mihomo-policy-icons"
+	[ -f "$ui/index.html" ] || die "未找到 $ui/index.html，无法注入 mihomo Yacd 图标"
+	[ -f "$css" ] || die "缺少 mihomo 图标样式：$css"
+	[ -d "$icons" ] || die "缺少图标目录：$icons"
+	local js found_header=0 found_name=0 found_tailwind=0
+	for js in "$ui"/assets/*.js; do
+		[ -f "$js" ] || continue
+		grep -q '_cardHeader_' "$js" && found_header=1
+		grep -q '_name_' "$js" && found_name=1
+		grep -q 'group/card-header' "$js" && found_tailwind=1
+	done
+	if ! { [ "$found_header" = 1 ] && [ "$found_name" = 1 ]; } && [ "$found_tailwind" != 1 ]; then
+		die "当前 Yacd 结构与图标选择器不匹配；未注入 mihomo 面板图标"
+	fi
+	mkdir -p "$ui/assets/policy-icons" || die "无法创建图标目录"
+	cp -f "$icons"/*.png "$ui/assets/policy-icons/" || die "复制图标失败"
+	[ -n "${WORK_DIR:-}" ] || prepare_workdir
+	local cleaned="$WORK_DIR/mihomo-index.cleaned" new="$WORK_DIR/mihomo-index.new" md5
+	strip_old_style "$ui/index.html" "$style_id" > "$cleaned" || die "读取/清理旧图标样式失败"
+	grep -q '</head>' "$cleaned" || die "Yacd index.html 缺少 </head>，无法注入 mihomo 图标"
+	insert_style "$css" "$cleaned" "$style_id" > "$new" || die "生成图标样式失败"
+	[ "$(grep -c "id=\"$style_id\"" "$new" || true)" = 1 ] || die "图标样式块数量异常"
+	md5=$(md5sum "$new" | awk '{print $1}')
+	if [ -f "$ui/sw.js" ]; then
+		local swtmp="$WORK_DIR/mihomo-sw.new"
+		cp "$ui/sw.js" "$swtmp" || die "无法读取 sw.js"
+		if grep -q '"url":"index.html"' "$swtmp"; then
+			sed 's/"revision":"[0-9a-fA-F]*","url":"index.html"/"revision":"'"$md5"'","url":"index.html"/g' "$swtmp" > "$WORK_DIR/mihomo-sw.new2" || die "更新 sw.js 失败"
+			mv "$WORK_DIR/mihomo-sw.new2" "$swtmp"
+			grep -q '"revision":"'"$md5"'","url":"index.html"' "$swtmp" || die "sw.js precache revision 更新失败"
+			cp "$swtmp" "$ui/.sw.js.op.$$" && chmod 0644 "$ui/.sw.js.op.$$" && mv -f "$ui/.sw.js.op.$$" "$ui/sw.js" || die "写回 sw.js 失败"
+		else
+			warn "sw.js 中未找到 index.html 的 precache 项，跳过 revision 更新"
+		fi
+	fi
+	cp "$new" "$ui/.index.html.op.$$" || die "写入临时 index.html 失败"
+	chmod 0644 "$ui/.index.html.op.$$" || die "设置 index.html 权限失败"
+	mv -f "$ui/.index.html.op.$$" "$ui/index.html" || die "替换 index.html 失败"
+	[ "$(md5sum "$ui/index.html" | awk '{print $1}')" = "$md5" ] || die "index.html 写入校验失败"
+	local count=0 icon
+	for icon in "$icons"/*.png; do [ -f "$icon" ] && count=$((count + 1)); done
+	say "mihomo Yacd 图标已注入：${count} 个 PNG / $(grep -c 'background-image:' "$new" || true) 条映射；index md5=$md5"
 }
 
 download_yacd_archive() {

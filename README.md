@@ -244,6 +244,7 @@ sing-box（TUN）、mihomo（TUN）与 honk（eBPF）都会接管系统转发、
 - 策略组与 sing-box 对齐：7 个地区手动组 + 7 个地区自动组（`日本自动`、`香港自动`、`台湾自动`、`狮城自动`、`韩国自动`、`德国自动`、`美国自动`，`url-test` 自动测速）+ `自动选择`；分组定义和各组选项均按 sing-box 顺序排列（服务组、地区手动、地区自动、自动选择、漏网之鱼、GLOBAL）。
 - 已有 `/etc/mihomo/config.yaml` 时默认保留；设置 `PROXY_INSTALL_MIHOMO_REPLACE_CONFIG=1` 才会按标准模板重建。
 - 面板：`http://<LAN IP>:9096/ui/`；API：`http://<LAN IP>:9096`（请求头 `Authorization: Bearer <API 密码>`）。
+- Yacd 面板会自动注入 28 个策略组本地图标（与 sing-box Yacd 图标注入一致，样式块 `mihomo-policy-icons`，图标 PNG 复制到 `/etc/mihomo/ui/assets/policy-icons/`）；MetaCubeXD / Zashboard 直接使用配置中的 `icon` URL。
 - 切换面板：菜单 `9` 或 `sh install.sh mihomo-ui`（非交互可用 `PROXY_INSTALL_MIHOMO_UI=metacubexd|yacd|zashboard`），只替换 `/etc/mihomo/ui` 并记录 `ui.name`，保留配置与服务不重启。
 - 服务控制：菜单 `10`/`11` 或 `restart-mihomo`/`stop-mihomo`/`status-mihomo`；重启前会检查其他内核未启用/运行。
 - OpenWrt LuCI（服务 → mihomo）：与 sing-box 页面同款布局，提供运行状态/启动停止重启/重载配置、开机自启、版本检查、面板链接、`/etc/mihomo/config.yaml` 的 YAML 语法高亮编辑器（行号、自动缩进、Ctrl+S 保存、全屏、保存前 `mihomo -t` 校验并热加载）以及按级别筛选的服务日志。

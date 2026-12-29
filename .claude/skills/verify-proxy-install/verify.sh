@@ -49,7 +49,8 @@ cmd_doctor() {
 		config/mihomo.example.yaml config/merge-mihomo-template.awk \
 		assets/rules/proxy-install-mihomo-update-rules assets/init/mihomo.init assets/ui-zashboard/index.html \
 		assets/luci/mihomo/main.js assets/luci/mihomo-ctl assets/luci/luci-app-mihomo.menu.json \
-		assets/rules/proxy-install-update-rules assets/honk/config.dae assets/yacd/group-icons.json; do
+		assets/rules/proxy-install-update-rules assets/honk/config.dae assets/yacd/group-icons.json \
+		assets/mihomo/group-icons.json assets/mihomo/policy-icons.css; do
 		if [ -e "$REPO_ROOT/$f" ]; then
 			echo "file[$f]=present"
 		else

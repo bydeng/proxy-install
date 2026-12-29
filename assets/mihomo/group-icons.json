@@ -1,0 +1,125 @@
+{
+  "source": "Qure Color by Koolson (https://github.com/Koolson/Qure)",
+  "groups": [
+    {
+      "tag": "节点选择",
+      "icon": "Proxy.png"
+    },
+    {
+      "tag": "手动切换",
+      "icon": "Static.png"
+    },
+    {
+      "tag": "AI节点",
+      "icon": "Bot.png"
+    },
+    {
+      "tag": "油管视频",
+      "icon": "YouTube.png"
+    },
+    {
+      "tag": "谷歌服务",
+      "icon": "Google_Search.png"
+    },
+    {
+      "tag": "GitHub",
+      "icon": "GitHub.png"
+    },
+    {
+      "tag": "微软云盘",
+      "icon": "OneDrive.png"
+    },
+    {
+      "tag": "微软服务",
+      "icon": "Microsoft.png"
+    },
+    {
+      "tag": "苹果服务",
+      "icon": "Apple.png"
+    },
+    {
+      "tag": "电报消息",
+      "icon": "Telegram.png"
+    },
+    {
+      "tag": "游戏平台",
+      "icon": "Steam.png"
+    },
+    {
+      "tag": "日本节点",
+      "icon": "Japan.png"
+    },
+    {
+      "tag": "香港节点",
+      "icon": "Hong_Kong.png"
+    },
+    {
+      "tag": "台湾节点",
+      "icon": "Taiwan.png"
+    },
+    {
+      "tag": "狮城节点",
+      "icon": "Singapore.png"
+    },
+    {
+      "tag": "韩国节点",
+      "icon": "Korea.png"
+    },
+    {
+      "tag": "德国节点",
+      "icon": "Germany.png"
+    },
+    {
+      "tag": "美国节点",
+      "icon": "United_States.png"
+    },
+    {
+      "tag": "日本自动",
+      "icon": "JP.png"
+    },
+    {
+      "tag": "香港自动",
+      "icon": "HK.png"
+    },
+    {
+      "tag": "台湾自动",
+      "icon": "TW.png"
+    },
+    {
+      "tag": "狮城自动",
+      "icon": "SG.png"
+    },
+    {
+      "tag": "韩国自动",
+      "icon": "KR.png"
+    },
+    {
+      "tag": "德国自动",
+      "icon": "DE.png"
+    },
+    {
+      "tag": "美国自动",
+      "icon": "US.png"
+    },
+    {
+      "tag": "自动选择",
+      "icon": "Auto.png"
+    },
+    {
+      "tag": "漏网之鱼",
+      "icon": "Final.png"
+    },
+    {
+      "tag": "GLOBAL",
+      "icon": "Global.png"
+    }
+  ],
+  "source_repo_dir": "assets/yacd/policy-icons",
+  "stylesheet": "assets/mihomo/policy-icons.css",
+  "style_id": "mihomo-policy-icons",
+  "selector": "#app [class*=\"_cardHeader_\"] > span[class*=\"_name_\"][title=\"<策略组名>\"]",
+  "selectors": [
+    "#app [class*=\"_cardHeader_\"] > span[class*=\"_name_\"][title=\"<策略组名>\"]",
+    "#app [class*=\"group/card-header\"] > span[title=\"<策略组名>\"]"
+  ]
+}

@@ -355,6 +355,21 @@ grep -q 'show_mihomo_access_info' install.sh || fail "mihomo access info missing
 grep -q 'disable_dae_for_honk mihomo' install.sh || fail "mihomo dae conflict handling missing"
 grep -q 'PROXY_INSTALL_MIHOMO_REPLACE_CONFIG' install.sh || fail "mihomo config replace override missing"
 grep -q 'mihomo' README.md || fail "README must document mihomo"
+[ -s assets/mihomo/group-icons.json ] || fail "mihomo icon mapping missing"
+[ -s assets/mihomo/policy-icons.css ] || fail "mihomo icon stylesheet missing"
+mihomo_mapcount=$(grep -c '"tag":' assets/mihomo/group-icons.json || true)
+[ "$mihomo_mapcount" = 28 ] || fail "expected 28 mihomo icon mappings, got $mihomo_mapcount"
+for f in $(sed -n 's/.*"icon": "\([^"]*\)".*/\1/p' assets/mihomo/group-icons.json); do
+	[ -s "assets/yacd/policy-icons/$f" ] || fail "missing mihomo mapped icon: $f"
+done
+for tag in $(sed -n 's/.*"tag": "\([^"]*\)".*/\1/p' assets/mihomo/group-icons.json); do
+	grep -Fq "  - name: $tag" config/mihomo.example.yaml || fail "mihomo icon tag not in template: $tag"
+done
+[ "$(grep -c '\[class\*="_cardHeader_"\] > span\[class\*="_name_"\]' assets/mihomo/policy-icons.css || true)" = 28 ] || fail "expected 28 mihomo legacy icon selectors"
+[ "$(grep -c '\[class\*="group/card-header"\] > span\[title=' assets/mihomo/policy-icons.css || true)" = 28 ] || fail "expected 28 mihomo Tailwind icon selectors"
+grep -q '^inject_mihomo_yacd()' install.sh || fail "mihomo Yacd icon injector missing"
+grep -q 'inject_mihomo_yacd "\$stage"' install.sh || fail "mihomo Yacd icon injector not wired"
+grep -q 'mihomo-policy-icons' install.sh || fail "mihomo icon style id missing"
 
 # LuCI pages: sing-box (optimized JSON editor) and mihomo (same layout with a
 # YAML editor); both need code highlighting, service control and guarded apply.
