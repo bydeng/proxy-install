@@ -21,6 +21,7 @@ sh -n assets/systemd/singbox-wait-wan || fail "WAN wait helper syntax"
 sh -n assets/rules/proxy-install-update-rules || fail "rule updater syntax"
 sh -n assets/luci/singbox-ctl || fail "singbox-ctl syntax"
 sh -n assets/luci/mihomo-ctl || fail "mihomo-ctl syntax"
+sh -n assets/rules/proxy-install-mihomo-update-rules || fail "mihomo rule updater syntax"
 bash -n assets/backup/backup.sh || fail "backup script syntax"
 grep -q '^ExecStart=/usr/local/bin/sing-box run -c /etc/singbox/config.json$' assets/systemd/sing-box.service || fail "systemd ExecStart"
 grep -q 'PLATFORM="debian"' install.sh || fail "Debian platform detection"
@@ -193,6 +194,19 @@ grep -q '互斥' README.md && grep -q 'honk' README.md || fail "README must docu
 # mihomo support: sanitized config template (no subscription URL or node
 # credentials), three bundled Clash dashboards, service files, installer wiring.
 [ -s config/mihomo.example.yaml ] || fail "mihomo config template missing"
+[ -s config/merge-mihomo-template.awk ] || fail "mihomo template merge filter missing"
+[ -x assets/rules/proxy-install-mihomo-update-rules ] || [ -s assets/rules/proxy-install-mihomo-update-rules ] || fail "mihomo rule updater missing"
+mihomo_manifest=$(sh assets/rules/proxy-install-mihomo-update-rules manifest config/mihomo.example.yaml https://gh-proxy.com/ 2>/dev/null) || fail "mihomo manifest helper failed"
+[ -n "$mihomo_manifest" ] || fail "mihomo manifest helper returned empty output"
+printf '%s\n' "$mihomo_manifest" | awk -F '\t' '
+	NF != 5 || $1 == "" || $2 == "" || $3 == "" || $4 !~ /^https?:\/\// || $5 == "" { bad = 1 }
+	END { exit bad ? 1 : 0 }
+' || fail "mihomo manifest rows invalid"
+[ "$(printf '%s\n' "$mihomo_manifest" | wc -l | tr -d ' ')" = "$(grep -c '^  [A-Za-z0-9_.-]*: {' config/mihomo.example.yaml)" ] \
+	|| fail "mihomo manifest count mismatch"
+printf '%s\n' "$mihomo_manifest" | grep -q '__[A-Z_]*__' && fail "mihomo manifest contains unresolved placeholder"
+printf '%s\n' "$mihomo_manifest" | grep -q '^Telegram	domain	mrs	https://gh-proxy.com/https://github.com/' \
+	|| fail "mihomo manifest anchor/url resolution"
 [ -f assets/ui-base/index.html ] || fail "yacd assets missing"
 [ -f assets/ui-base/metacubexd/index.html ] || fail "metacubexd assets missing"
 [ -f assets/ui-zashboard/index.html ] || fail "zashboard assets missing"
@@ -237,6 +251,21 @@ if grep -qE 'sub\.ddyb\.cc|download/collection' config/mihomo.example.yaml; then
 
 grep -q '^do_mihomo()' install.sh || fail "mihomo install routine missing"
 grep -q 'mihomo) do_mihomo' install.sh || fail "mihomo mode dispatch missing"
+grep -q 'MIHOMO_RULES_UPDATER="/usr/libexec/proxy-install-mihomo-update-rules"' install.sh || fail "mihomo rules updater path missing"
+grep -q '^do_mihomo_rules_update()' install.sh || fail "mihomo rules mode routine missing"
+grep -q 'mihomo-rules) do_mihomo_rules_update' install.sh || fail "mihomo-rules mode dispatch missing"
+grep -q '^do_mihomo_template_update()' install.sh || fail "mihomo template-update routine missing"
+grep -q 'mihomo-template-update) do_mihomo_template_update' install.sh || fail "mihomo-template-update mode dispatch missing"
+grep -q 'update-mihomo-rules' install.sh || fail "mihomo rules alias missing"
+grep -q 'update-mihomo-template' install.sh || fail "mihomo template alias missing"
+grep -q 'merge-mihomo-template.awk' install.sh || fail "mihomo template merge filter not wired"
+grep -q 'proxy-install-mihomo-update-rules' install.sh || fail "mihomo updater not installed"
+grep -q 'sh install.sh mihomo-rules' install.sh || fail "usage missing mihomo-rules"
+grep -q 'sh install.sh mihomo-template-update' install.sh || fail "usage missing mihomo-template-update"
+grep -q '4) MODE=mihomo-rules' install.sh || fail "mihomo menu rule-update option missing"
+grep -q '5) MODE=mihomo-template-update' install.sh || fail "mihomo menu template-update option missing"
+grep -q '手动更新规则集' install.sh || fail "mihomo menu rule-update label missing"
+grep -q 'rules.sources.tsv' install.sh assets/rules/proxy-install-mihomo-update-rules || fail "mihomo rule manifest missing"
 grep -q 'switch-mihomo) do_switch_engine mihomo' install.sh || fail "mihomo switch dispatch missing"
 grep -q 'MIHOMO_API_PORT="9096"' install.sh || fail "mihomo API port constant missing"
 grep -q 'PROXY_INSTALL_MIHOMO_SECRET' install.sh || fail "mihomo API secret prompt missing"

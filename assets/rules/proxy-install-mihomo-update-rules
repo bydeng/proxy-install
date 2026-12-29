@@ -1,0 +1,397 @@
+#!/bin/sh
+# Manual rule-provider cache updater for mihomo (Clash.Meta): download to /tmp,
+# validate with `mihomo -t`, then atomically replace local caches. It is
+# intentionally not scheduled by the installer.
+#
+# Subcommand used by the installer:
+#   proxy-install-mihomo-update-rules manifest <template> <geo-prefix>
+# prints the rule source manifest (TSV: tag behavior format url file) for a
+# mihomo config/template without touching any system file.
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+MIHOMO=/usr/local/bin/mihomo
+MIHOMO_DIR=/etc/mihomo
+CONFIG=/etc/mihomo/config.yaml
+RULES_DIR=/etc/mihomo/rules
+MANIFEST=/etc/mihomo/rules.sources.tsv
+LOCK_DIR=/tmp/proxy-install-mihomo-rules.lock
+WORK=""
+STAGE=""
+LOCK_HELD=0
+GITHUB_PROXY_PREFIX=""
+if [ "${PROXY_INSTALL_GITHUB_PROXY+x}" = x ]; then
+	GITHUB_PROXY_PREFIX="$PROXY_INSTALL_GITHUB_PROXY"
+elif [ "${SINGBOX_INSTALL_GITHUB_PROXY+x}" = x ]; then
+	GITHUB_PROXY_PREFIX="$SINGBOX_INSTALL_GITHUB_PROXY"
+elif [ -r /etc/proxy-install/github-proxy ]; then
+	IFS= read -r GITHUB_PROXY_PREFIX < /etc/proxy-install/github-proxy || true
+elif [ -r /etc/singbox-install/github-proxy ]; then
+	IFS= read -r GITHUB_PROXY_PREFIX < /etc/singbox-install/github-proxy || true
+fi
+if [ -n "$GITHUB_PROXY_PREFIX" ]; then
+	case "$GITHUB_PROXY_PREFIX" in
+		http://*|https://*)
+			case "$GITHUB_PROXY_PREFIX" in
+				*/) ;;
+				*) GITHUB_PROXY_PREFIX="${GITHUB_PROXY_PREFIX}/" ;;
+			esac ;;
+		*) GITHUB_PROXY_PREFIX="" ;;
+	esac
+fi
+
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
+die() { log "ERROR: $*"; exit 1; }
+
+# Parse the top-level rule-anchor and rule-providers sections of a mihomo YAML
+# config/template and print one TSV line per HTTP rule-provider:
+#   tag<TAB>behavior<TAB>format<TAB>url<TAB>file
+parse_rule_sources() {
+	local file="$1" geo="${2:-}"
+	awk -v geo_prefix="$geo" '
+		function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
+		function unquote(s) {
+			s = trim(s)
+			if (s ~ /^".*"$/ || s ~ /^'"'"'.*'"'"'$/) s = substr(s, 2, length(s) - 2)
+			return s
+		}
+		function field(text, key,   n, arr, i, v) {
+			n = split(text, arr, "\n")
+			for (i = 1; i <= n; i++) {
+				if (match(arr[i], key "[ \t]*:[ \t]*")) {
+					v = substr(arr[i], RSTART + RLENGTH)
+					sub(/[,}].*$/, "", v)
+					return unquote(v)
+				}
+			}
+			return ""
+		}
+		function flush(   anchor, behavior, format, url, type, f) {
+			if (cur_name == "") return
+			type = field(cur_text, "type")
+			url = field(cur_text, "url")
+			if (type == "file" || url == "") { cur_name = ""; cur_text = ""; return }
+			anchor = ""
+			if (match(cur_text, /<<[ \t]*:[ \t]*\*([A-Za-z0-9_-]+)/)) {
+				anchor = substr(cur_text, RSTART, RLENGTH)
+				sub(/^<<[ \t]*:[ \t]*\*/, "", anchor)
+			}
+			behavior = field(cur_text, "behavior")
+			format = field(cur_text, "format")
+			if (behavior == "" && anchor != "") behavior = anchor_behavior[anchor]
+			if (format == "" && anchor != "") format = anchor_format[anchor]
+			if (behavior == "" || format == "") {
+				printf "manifest parse error: cannot resolve behavior/format for %s\n", cur_name > "/dev/stderr"
+				bad = 1
+				cur_name = ""; cur_text = ""
+				return
+			}
+			if (geo_prefix != "") gsub(/__GEO_PROXY__/, geo_prefix, url)
+			if (format == "mrs") f = cur_name ".mrs"
+			else if (format == "yaml") f = cur_name ".yaml"
+			else f = cur_name ".list"
+			if (url !~ /^https?:\/\//) {
+				printf "manifest parse error: invalid url for %s\n", cur_name > "/dev/stderr"
+				bad = 1
+				cur_name = ""; cur_text = ""
+				return
+			}
+			printf "%s\t%s\t%s\t%s\t%s\n", cur_name, behavior, format, url, f
+			cur_name = ""; cur_text = ""
+		}
+		BEGIN { section = ""; cur_name = ""; cur_text = ""; bad = 0 }
+		{
+			line = $0
+			sub(/\r$/, "", line)
+			if (line ~ /^[A-Za-z0-9_.-]+:/) {
+				key = line
+				sub(/:.*/, "", key)
+				section = key
+				next
+			}
+			if (section == "rule-anchor") anchor_body = anchor_body line "\n"
+			else if (section == "rule-providers") providers_body = providers_body line "\n"
+		}
+		END {
+			n = split(anchor_body, alines, "\n")
+			for (i = 1; i <= n; i++) {
+				if (match(alines[i], /&[A-Za-z0-9_-]+/)) {
+					an = substr(alines[i], RSTART + 1, RLENGTH - 1)
+					anchor_behavior[an] = field(alines[i], "behavior")
+					anchor_format[an] = field(alines[i], "format")
+				}
+			}
+			n = split(providers_body, plines, "\n")
+			for (i = 1; i <= n; i++) {
+				l = plines[i]
+				if (l ~ /^[ \t]*$/) continue
+				if (l ~ /^  [A-Za-z0-9_.-]+[ \t]*:/) {
+					flush()
+					tmp = l
+					sub(/^  /, "", tmp)
+					sub(/[ \t]*:.*/, "", tmp)
+					cur_name = tmp
+					cur_text = l "\n"
+				} else if (cur_name != "") {
+					cur_text = cur_text l "\n"
+				}
+			}
+			flush()
+			if (bad) exit 2
+		}
+	' "$file"
+}
+
+# Installer helper: print the rule source manifest for a template/config.
+if [ "${1:-}" = "manifest" ]; then
+	[ $# -ge 2 ] || { echo "usage: $0 manifest <file> [geo-prefix]" >&2; exit 2; }
+	[ -f "$2" ] || { echo "file not found: $2" >&2; exit 2; }
+	command -v awk >/dev/null 2>&1 || { echo "awk not found" >&2; exit 2; }
+	parse_rule_sources "$2" "${3:-}"
+	exit $?
+fi
+
+cleanup() {
+	local rc=$?
+	trap - EXIT INT TERM HUP
+	[ -n "$STAGE" ] && rm -rf "$STAGE"
+	[ -n "$WORK" ] && rm -rf "$WORK"
+	if [ "$LOCK_HELD" = 1 ]; then rm -rf "$LOCK_DIR"; fi
+	exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+fetch_url_once() {
+	local url="$1" dest="$2"
+	rm -f "$dest"
+	if command -v uclient-fetch >/dev/null 2>&1; then
+		if command -v timeout >/dev/null 2>&1; then
+			if ! timeout 120 uclient-fetch -q -T 60 -O "$dest" "$url"; then rm -f "$dest"; return 1; fi
+		else
+			if ! uclient-fetch -q -T 60 -O "$dest" "$url"; then rm -f "$dest"; return 1; fi
+		fi
+	elif command -v curl >/dev/null 2>&1; then
+		if ! curl -fsSL --connect-timeout 30 --max-time 300 -o "$dest" "$url"; then rm -f "$dest"; return 1; fi
+	elif command -v wget >/dev/null 2>&1; then
+		if command -v timeout >/dev/null 2>&1; then
+			if ! timeout 120 wget -q -T 60 -O "$dest" "$url"; then rm -f "$dest"; return 1; fi
+		else
+			if ! wget -q -T 60 -O "$dest" "$url"; then rm -f "$dest"; return 1; fi
+		fi
+	else
+		return 1
+	fi
+	[ -s "$dest" ] || { rm -f "$dest"; return 1; }
+	return 0
+}
+
+github_download_target() {
+	case "$1" in
+		https://gh-proxy.com/https://github.com/*|https://gh-proxy.com/https://raw.githubusercontent.com/*|\
+		https://gh-proxy.com/https://api.github.com/*|https://gh-proxy.com/https://codeload.github.com/*)
+			printf '%s' "${1#https://gh-proxy.com/}" ;;
+		https://github.com/*|https://raw.githubusercontent.com/*|https://api.github.com/*|https://codeload.github.com/*)
+			printf '%s' "$1" ;;
+		*) return 1 ;;
+	esac
+}
+
+fetch_url() {
+	local original="$1" dest="$2" target
+	if [ -n "$GITHUB_PROXY_PREFIX" ] && target=$(github_download_target "$original"); then
+		if fetch_url_once "${GITHUB_PROXY_PREFIX}${target}" "$dest"; then return 0; fi
+		rm -f "$dest"
+		log "selected GitHub proxy failed for a rule; falling back to configured URL"
+	fi
+	fetch_url_once "$original" "$dest"
+}
+
+reload_mihomo() {
+	if ! command -v pidof >/dev/null 2>&1 || ! pidof mihomo >/dev/null 2>&1; then
+		return 0
+	fi
+	if [ -x /etc/init.d/mihomo ]; then
+		/etc/init.d/mihomo reload >/dev/null 2>&1 && return 0
+	elif command -v systemctl >/dev/null 2>&1; then
+		systemctl reload mihomo.service >/dev/null 2>&1 && return 0
+	fi
+	local pids
+	pids=$(pidof mihomo 2>/dev/null || true)
+	[ -n "$pids" ] && kill -HUP $pids >/dev/null 2>&1 || return 1
+}
+
+# Rewrite rule-providers entries listed in the manifest TSV to local file
+# entries using <path_prefix> (for example "./rules/" or a stage directory).
+render_config() {
+	local tsv="$1" prefix="$2" src="$3" out="$4" flag="${5:-}" needs=0 changed=0
+	awk -v tsv="$tsv" -v prefix="$prefix" -v flag="$flag" '
+		BEGIN {
+			FS = "\t"
+			while ((getline line < tsv) > 0) {
+				if (line == "" || line ~ /^#/) continue
+				split(line, a, "\t")
+				if (a[1] == "") continue
+				tags[a[1]] = 1; beh[a[1]] = a[2]; fmt[a[1]] = a[3]; file[a[1]] = a[5]
+			}
+			close(tsv)
+			in_rp = 0; cur = ""; block = ""; needs = 0; changed = 0
+		}
+		function emit(   line2) {
+			if (cur == "") return
+			if (cur in tags) {
+				if (block !~ /type[ \t]*:[ \t]*"?file"?/) needs = 1
+				line2 = "  " cur ": {type: file, behavior: " beh[cur] ", format: " fmt[cur] ", path: " prefix file[cur] "}"
+				if (line2 "\n" != block) changed = 1
+				print line2
+			} else {
+				printf "%s", block
+			}
+			cur = ""; block = ""
+		}
+		{
+			line = $0
+			sub(/\r$/, "", line)
+			if (line ~ /^[A-Za-z0-9_.-]+:/) {
+				emit()
+				key = line
+				sub(/:.*/, "", key)
+				in_rp = (key == "rule-providers")
+				print line
+				next
+			}
+			if (!in_rp) { print line; next }
+			if (line ~ /^  [A-Za-z0-9_.-]+[ \t]*:/) {
+				emit()
+				tmp = line
+				sub(/^  /, "", tmp)
+				sub(/[ \t]*:.*/, "", tmp)
+				cur = tmp
+				block = line "\n"
+			} else if (cur != "") {
+				block = block line "\n"
+			} else {
+				print line
+			}
+		}
+		END {
+			emit()
+			if (flag != "" && (needs || changed)) print "1" > flag
+		}
+	' "$src" > "$out"
+}
+
+# Single-run lock; recover a stale lock without touching live config/files.
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+	oldpid=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
+	if [ -n "$oldpid" ] && kill -0 "$oldpid" 2>/dev/null; then
+		log "another update is already running (pid=$oldpid), skipping"
+		exit 0
+	fi
+	rm -rf "$LOCK_DIR"
+	mkdir "$LOCK_DIR" 2>/dev/null || die "cannot create lock directory"
+fi
+LOCK_HELD=1
+echo "$$" > "$LOCK_DIR/pid"
+
+command -v awk >/dev/null 2>&1 || die "awk not found"
+[ -x "$MIHOMO" ] || die "mihomo binary not found"
+[ -f "$CONFIG" ] || die "config.yaml not found"
+WORK="/tmp/proxy-install-mihomo-rules.$$"
+rm -rf "$WORK"
+mkdir -p "$WORK/downloads" || die "cannot create /tmp work directory"
+
+RUN_MANIFEST="$WORK/manifest.tsv"
+MIGRATING=0
+if [ -s "$MANIFEST" ]; then
+	awk 'NF && $0 !~ /^#/' "$MANIFEST" > "$RUN_MANIFEST" || die "cannot read rule source manifest"
+else
+	# First run: build the source manifest from HTTP rule-providers in the live
+	# config and migrate them to local caches on success.
+	parse_rule_sources "$CONFIG" "" > "$RUN_MANIFEST" || die "cannot parse rule-providers from config.yaml"
+	if [ ! -s "$RUN_MANIFEST" ]; then
+		log "no managed remote rule providers; nothing to update"
+		exit 0
+	fi
+	MIGRATING=1
+fi
+
+count=$(awk 'END { print NR }' "$RUN_MANIFEST")
+case "$count" in ''|*[!0-9]*) die "cannot read rule source manifest" ;; esac
+[ "$count" -gt 0 ] || die "rule source manifest is empty"
+
+TAB=$(printf '\t')
+# Validate manifest rows before downloading anything.
+while IFS="$TAB" read -r tag behavior format url file; do
+	[ -n "$tag" ] || continue
+	case "$tag" in */*|*..*|*[!A-Za-z0-9_.-]*) die "unsafe rule tag" ;; esac
+	case "$file" in ''|*/*|*..*|.*) die "unsafe rule cache filename" ;; esac
+	case "$behavior" in domain|ipcidr|classical) ;; *) die "unsupported behavior for $tag" ;; esac
+	case "$format" in mrs|text|yaml) ;; *) die "unsupported rule format for $tag" ;; esac
+	case "$url" in http://*|https://*) ;; *) die "invalid rule URL for $tag" ;; esac
+done < "$RUN_MANIFEST"
+
+downloaded=0
+while IFS="$TAB" read -r tag behavior format url file; do
+	[ -n "$tag" ] || continue
+	log "downloading rule provider: $tag"
+	fetch_url "$url" "$WORK/downloads/$file" || die "download failed for $tag; live rules unchanged"
+	[ -s "$WORK/downloads/$file" ] || die "empty download for $tag; live rules unchanged"
+	downloaded=$((downloaded + 1))
+done < "$RUN_MANIFEST"
+[ "$downloaded" = "$count" ] || die "rule count mismatch; live rules unchanged"
+log "downloaded $downloaded rule providers to /tmp; validating candidate config"
+
+# Stage on the mihomo home filesystem so mihomo -t accepts the relative path
+# and the final rename is atomic.
+STAGE="$MIHOMO_DIR/.rules-stage.$$"
+rm -rf "$STAGE"
+mkdir -p "$STAGE" || die "cannot create rules staging directory"
+while IFS="$TAB" read -r tag behavior format url file; do
+	[ -n "$tag" ] || continue
+	cp "$WORK/downloads/$file" "$STAGE/$file" || die "cannot stage $tag"
+	chmod 0644 "$STAGE/$file" || die "cannot chmod staged $tag"
+done < "$RUN_MANIFEST"
+
+STAGE_REL="./.rules-stage.$$/"
+render_config "$RUN_MANIFEST" "$STAGE_REL" "$CONFIG" "$WORK/config.check.yaml"
+"$MIHOMO" -t -f "$WORK/config.check.yaml" -d "$MIHOMO_DIR" > "$WORK/check.log" 2>&1 || die "candidate mihomo check failed; live rules unchanged"
+log "candidate config validated"
+
+mkdir -p "$RULES_DIR" || die "cannot create $RULES_DIR"
+sync
+installed=0
+while IFS="$TAB" read -r tag behavior format url file; do
+	[ -n "$tag" ] || continue
+	mv -f "$STAGE/$file" "$RULES_DIR/$file" || die "cannot install $tag"
+	installed=$((installed + 1))
+done < "$RUN_MANIFEST"
+sync
+[ "$installed" = "$count" ] || die "installed rule count mismatch"
+log "installed $installed validated rule providers atomically"
+
+rm -f "$WORK/needs-rewrite"
+render_config "$RUN_MANIFEST" "./rules/" "$CONFIG" "$WORK/config.final.yaml" "$WORK/needs-rewrite"
+if [ "$MIGRATING" = 1 ] || [ -f "$WORK/needs-rewrite" ]; then
+	"$MIHOMO" -t -f "$WORK/config.final.yaml" -d "$MIHOMO_DIR" > "$WORK/check-final.log" 2>&1 || die "migrated config check failed; config.yaml unchanged"
+	chmod 0600 "$WORK/config.final.yaml" || die "cannot chmod migrated config"
+	CFG_TMP="$MIHOMO_DIR/config.yaml.rules-new.$$"
+	cp "$WORK/config.final.yaml" "$CFG_TMP" || die "cannot stage migrated config"
+	chmod 0600 "$CFG_TMP" || die "cannot chmod migrated config"
+	mv -f "$CFG_TMP" "$CONFIG" || { rm -f "$CFG_TMP"; die "cannot replace config.yaml"; }
+	MF_TMP="${MANIFEST}.new.$$"
+	cp "$RUN_MANIFEST" "$MF_TMP" || die "cannot stage rule source manifest"
+	chmod 0600 "$MF_TMP" || die "cannot chmod rule source manifest"
+	mv -f "$MF_TMP" "$MANIFEST" || die "cannot write rule source manifest"
+	log "migrated remote rule-providers to local cache in $RULES_DIR"
+fi
+
+if reload_mihomo; then
+	log "mihomo reload requested"
+else
+	log "mihomo is not running; new rules will load on next start"
+fi
+log "rule update complete: $installed rule providers"

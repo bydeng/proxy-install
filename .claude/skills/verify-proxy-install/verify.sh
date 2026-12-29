@@ -46,7 +46,8 @@ cmd_doctor() {
 	rc=0
 	echo "repo_root=$REPO_ROOT"
 	for f in install.sh tests/repo-check.sh config/config.example.json config/merge-template.jq \
-		config/mihomo.example.yaml assets/init/mihomo.init assets/ui-zashboard/index.html \
+		config/mihomo.example.yaml config/merge-mihomo-template.awk \
+		assets/rules/proxy-install-mihomo-update-rules assets/init/mihomo.init assets/ui-zashboard/index.html \
 		assets/luci/mihomo/main.js assets/luci/mihomo-ctl assets/luci/luci-app-mihomo.menu.json \
 		assets/rules/proxy-install-update-rules assets/honk/config.dae assets/yacd/group-icons.json; do
 		if [ -e "$REPO_ROOT/$f" ]; then
@@ -79,8 +80,8 @@ cmd_doctor() {
 		rc=1
 	fi
 
-	for f in assets/rules/proxy-install-update-rules assets/init/sing-box.init \
-		assets/init/mihomo.init assets/systemd/singbox-wait-wan \
+	for f in assets/rules/proxy-install-update-rules assets/rules/proxy-install-mihomo-update-rules \
+		assets/init/sing-box.init assets/init/mihomo.init assets/systemd/singbox-wait-wan \
 		assets/systemd/mihomo-wait-wan assets/luci/singbox-ctl assets/luci/mihomo-ctl; do
 		orig_bytes=$(wc -c < "$REPO_ROOT/$f" 2>/dev/null || echo 0)
 		lf_bytes=$(tr -d '\r' < "$REPO_ROOT/$f" 2>/dev/null | wc -c)
@@ -98,7 +99,7 @@ cmd_doctor() {
 			echo "dash_syntax[install.sh]=FAIL"
 			rc=1
 		fi
-		for f in assets/rules/proxy-install-update-rules assets/init/sing-box.init \
+		for f in assets/rules/proxy-install-update-rules assets/rules/proxy-install-mihomo-update-rules assets/init/sing-box.init \
 			assets/init/mihomo.init assets/systemd/singbox-wait-wan \
 			assets/systemd/mihomo-wait-wan assets/luci/singbox-ctl assets/luci/mihomo-ctl; do
 			if (cd "$REPO_ROOT" && tr -d '\r' < "$f" | dash -n) 2>/dev/null; then
@@ -137,7 +138,7 @@ cmd_repo_check() {
 		echo "dash -n install.sh exit=$r"
 		[ "$r" = 0 ] || rc=1
 
-		for f in assets/rules/proxy-install-update-rules assets/init/sing-box.init \
+		for f in assets/rules/proxy-install-update-rules assets/rules/proxy-install-mihomo-update-rules assets/init/sing-box.init \
 			assets/init/mihomo.init assets/systemd/singbox-wait-wan \
 			assets/systemd/mihomo-wait-wan assets/luci/singbox-ctl assets/luci/mihomo-ctl; do
 			r=0

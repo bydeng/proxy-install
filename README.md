@@ -19,6 +19,7 @@
 - 支持 GitHub 加速代理，下载失败自动回退镜像，sing-box 二进制校验固定 SHA256
 - 可选安装 **honk**（eBPF）与 **mihomo**（Clash.Meta TUN），支持 sing-box / honk / mihomo 一键切换
 - mihomo 安装时输入 API 密码、选择 Clash 面板（MetaCubeXD / Yacd / Zashboard），配置模板不含任何订阅地址与节点
+- mihomo 支持更新配置模板（保留订阅、API 密码与自定义策略组/规则）和手动更新本地规则集缓存（流程与 sing-box 一致，不创建定时任务）
 - 每日配置备份（保留 30 天）、安装前快照、失败自动回滚、幂等重复运行
 - `full` / `honk` / `mihomo` 安装后提供 `pi` 快捷命令，输入 `pi` 直接打开交互菜单
 
@@ -99,6 +100,9 @@ sh /tmp/proxy-install.sh
 | `1` | 安装 / 更新 mihomo（订阅 · API 密码 · 面板 · 服务） |
 | `2` | 切换为 mihomo（停止并禁用其他内核） |
 | `3` | 查看状态与面板地址 |
+| `4` | 手动更新规则集（下载校验后原子替换本地规则缓存，不设定时任务） |
+| `5` | 更新配置模板（保留订阅、API 密码和自定义策略组/规则） |
+| `6` | 添加 / 选择 GitHub 加速代理 |
 | `0` / `q` | 返回主菜单 |
 
 ### 快捷命令 `pi`
@@ -125,12 +129,14 @@ sh install.sh sub-del         # 删除订阅
 sh install.sh template-update # 更新配置模板
 sh install.sh honk            # 安装/更新并激活 honk
 sh install.sh mihomo          # 安装/更新并激活 mihomo
+sh install.sh mihomo-rules    # 手动更新 mihomo 规则集缓存
+sh install.sh mihomo-template-update # 用新模板更新 mihomo 策略组/规则
 sh install.sh switch-honk     # 切换为 honk
 sh install.sh switch-singbox  # 切换为 sing-box
 sh install.sh switch-mihomo   # 切换为 mihomo
 ```
 
-别名：`update-yacd`、`update-rules`、`add-sub`、`del-sub`、`update-template`、`use-honk`、`use-singbox`、`use-mihomo`。也可用 `--mode <模式>` 或环境变量 `PROXY_INSTALL_MODE`。
+别名：`update-yacd`、`update-rules`、`add-sub`、`del-sub`、`update-template`、`use-honk`、`use-singbox`、`use-mihomo`、`update-mihomo-rules`、`update-mihomo-template`。也可用 `--mode <模式>` 或环境变量 `PROXY_INSTALL_MODE`。
 
 常用环境变量：
 
@@ -205,7 +211,7 @@ sing-box（TUN）、mihomo（TUN）与 honk（eBPF）都会接管系统转发、
 
 ### mihomo（Clash.Meta）
 
-- 安装：`sh install.sh mihomo` 或主菜单 → `3` mihomo 管理菜单 → `1`（OpenWrt 使用 procd；Debian/Ubuntu 使用 systemd）。
+- 安装：`sh install.sh mihomo` 或主菜单 → `3` mihomo 管理菜单 → `1`（OpenWrt 使用 procd；Debian/Ubuntu 使用 systemd）。安装时会先准备本地规则集缓存；下载或校验失败只告警并保留远程规则配置，安装继续，之后可手动运行 `sh install.sh mihomo-rules`。
 - 配置模板：`config/mihomo.example.yaml`，仓库内**不包含任何订阅地址或节点**；首次安装会提示输入：
   - 节点订阅 URL（写入 `proxy-providers.sub`，可用 `PROXY_INSTALL_SUBSCRIPTION_URL` 非交互传入）；
   - API 密码（写入 `secret`，Clash 面板登录用；可用 `PROXY_INSTALL_MIHOMO_SECRET` 或 `PROXY_INSTALL_API_SECRET` 传入）；
@@ -216,6 +222,8 @@ sing-box（TUN）、mihomo（TUN）与 honk（eBPF）都会接管系统转发、
 - OpenWrt LuCI（服务 → mihomo）：与 sing-box 页面同款布局，提供运行状态/启动停止重启/重载配置、开机自启、版本检查、面板链接、`/etc/mihomo/config.yaml` 的 YAML 语法高亮编辑器（行号、自动缩进、Ctrl+S 保存、全屏、保存前 `mihomo -t` 校验并热加载）以及按级别筛选的服务日志。
 - 路径：`/usr/local/bin/mihomo`、`/etc/mihomo/config.yaml`（0600）、`/etc/mihomo/ui/`、`/etc/init.d/mihomo` 或 `/etc/systemd/system/mihomo.service`、`/usr/libexec/mihomo-ctl`（LuCI 后端辅助脚本）。
 - 支持 `--config <目录|tar.gz包>` 导入私有 mihomo 配置包（含 `config.yaml`，或 `mihomo/config.yaml`）。
+- `sh install.sh mihomo-rules`：与 sing-box 的 `rules` 相同的工作模式——把规则集下载到 `/tmp`，用 `mihomo -t` 校验候选配置后原子替换本地规则缓存；首次会把 `rule-providers` 迁移为 `type: file` 并记录清单 `/etc/mihomo/rules.sources.tsv`；**不创建定时任务**，失败时保留原规则与配置。
+- `sh install.sh mihomo-template-update`：与 sing-box 的 `template-update` 相同的工作模式——以已安装的 `/etc/mihomo/config.example.yaml` 为基线，合并新模板的策略组、规则、规则集和 DNS；保留 `proxy-providers`（订阅）、`secret`、面板/API 地址以及自定义策略组/规则/规则集；本地规则模式会先下载缺失规则；无差异时不改配置不重载，热加载失败自动回滚。
 
 ### Debian / Ubuntu
 
@@ -248,6 +256,9 @@ sudo journalctl -u sing-box -f
 | `/etc/honk/config.dae` | honk 配置 |
 | `/usr/local/bin/mihomo` | mihomo 二进制 |
 | `/etc/mihomo/` | mihomo 配置 `config.yaml`、面板 `ui/`、`ui.name` |
+| `/etc/mihomo/rules/` | mihomo 本地规则集缓存（手动更新） |
+| `/etc/mihomo/rules.sources.tsv` | mihomo 规则源清单 |
+| `/usr/libexec/proxy-install-mihomo-update-rules` | mihomo 手动规则更新器 |
 | `/etc/init.d/mihomo` 或 `/etc/systemd/system/mihomo.service` | mihomo 服务 |
 
 ## 备份与卸载
@@ -261,7 +272,7 @@ sudo journalctl -u sing-box -f
 /etc/init.d/sing-box disable
 ```
 
-然后删除 `/etc/singbox`、二进制、服务脚本、LuCI 文件（OpenWrt）、`/usr/libexec/proxy-install-update-rules`、`/usr/libexec/proxy-install`、`pi` 命令及备份任务对应的 cron 行；Debian/Ubuntu 另需删除 `/etc/cron.d/proxy-install-backup`、`/etc/systemd/system/sing-box.service` 等 systemd 文件并执行 `systemctl daemon-reload`。mihomo 卸载另需停止并禁用服务，删除 `/etc/mihomo`、`/usr/local/bin/mihomo`、`/etc/init.d/mihomo` 或 `/etc/systemd/system/mihomo.service`、`/usr/local/libexec/mihomo-wait-wan`。详情可查看安装前的备份目录。
+然后删除 `/etc/singbox`、二进制、服务脚本、LuCI 文件（OpenWrt）、`/usr/libexec/proxy-install-update-rules`、`/usr/libexec/proxy-install`、`pi` 命令及备份任务对应的 cron 行；Debian/Ubuntu 另需删除 `/etc/cron.d/proxy-install-backup`、`/etc/systemd/system/sing-box.service` 等 systemd 文件并执行 `systemctl daemon-reload`。mihomo 卸载另需停止并禁用服务，删除 `/etc/mihomo`、`/usr/local/bin/mihomo`、`/etc/init.d/mihomo` 或 `/etc/systemd/system/mihomo.service`、`/usr/local/libexec/mihomo-wait-wan`、`/usr/libexec/proxy-install-mihomo-update-rules`。详情可查看安装前的备份目录。
 
 ## 安全注意事项
 

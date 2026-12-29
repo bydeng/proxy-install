@@ -93,6 +93,8 @@ sh install.sh sub-add
 sh install.sh sub-del
 sh install.sh honk
 sh install.sh mihomo          # adds PROXY_INSTALL_MIHOMO_SECRET / PROXY_INSTALL_SUBSCRIPTION_URL / PROXY_INSTALL_MIHOMO_UI
+sh install.sh mihomo-rules
+sh install.sh mihomo-template-update
 sh install.sh switch-honk
 sh install.sh switch-singbox
 sh install.sh switch-mihomo

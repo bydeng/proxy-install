@@ -20,6 +20,7 @@ SB_INIT="/etc/init.d/sing-box"
 LUCI_BASE="/www/luci-static/resources/view/singbox"
 LUCI_CTL="/usr/libexec/singbox-ctl"
 RULES_UPDATER="/usr/libexec/proxy-install-update-rules"
+MIHOMO_RULES_UPDATER="/usr/libexec/proxy-install-mihomo-update-rules"
 # `pi` shortcut installed by full/honk: opens this installer's interactive menu.
 PI_BIN="/usr/local/bin/pi"
 PI_LAUNCHER_DIR="/usr/libexec/proxy-install"
@@ -163,6 +164,9 @@ proxy-install - 通用 OpenWrt 24.10 / 25.x / Debian / Ubuntu sing-box (reF1nd) 
   sh install.sh template-update 用新模板更新策略组/规则，保留订阅和密钥（sing-box 菜单第 8 项）
   sh install.sh honk            安装/更新并激活 honk（eBPF 透明代理，标准配置）
   sh install.sh mihomo          安装/更新并激活 mihomo（Clash.Meta 透明代理，可选手动面板）
+  sh install.sh mihomo-rules    手动下载、校验并更新 mihomo 规则集缓存（不设定时任务）
+  sh install.sh mihomo-template-update
+                                用新模板更新 mihomo 策略组/规则，保留订阅、密码和自定义规则
   sh install.sh switch-honk     切换到 honk：停止并禁用其他内核，启用并启动 honk
   sh install.sh switch-singbox  切换到 sing-box：停止并禁用其他内核，启用并启动 sing-box
   sh install.sh switch-mihomo   切换到 mihomo：停止并禁用其他内核，启用并启动 mihomo
@@ -287,7 +291,7 @@ fetch_with_mirror() {
 parse_args() {
 	while [ $# -gt 0 ]; do
 		case "$1" in
-			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy|sub-add|sub-del|add-sub|del-sub|template-update|update-template|honk|switch-honk|use-honk|switch-singbox|use-singbox|mihomo|switch-mihomo|use-mihomo)
+			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy|sub-add|sub-del|add-sub|del-sub|template-update|update-template|honk|switch-honk|use-honk|switch-singbox|use-singbox|mihomo|switch-mihomo|use-mihomo|mihomo-rules|update-mihomo-rules|mihomo-template-update|update-mihomo-template)
 				[ -z "$MODE" ] || die "模式重复指定"
 				MODE="$1"; shift ;;
 			--mode)
@@ -321,9 +325,11 @@ parse_args() {
 	if [ "$MODE" = "use-honk" ]; then MODE="switch-honk"; fi
 	if [ "$MODE" = "use-singbox" ]; then MODE="switch-singbox"; fi
 	if [ "$MODE" = "use-mihomo" ]; then MODE="switch-mihomo"; fi
+	if [ "$MODE" = "update-mihomo-rules" ]; then MODE="mihomo-rules"; fi
+	if [ "$MODE" = "update-mihomo-template" ]; then MODE="mihomo-template-update"; fi
 	case "$MODE" in
-		""|full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update|honk|switch-honk|switch-singbox|mihomo|switch-mihomo) ;;
-		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules、proxy、sub-add、sub-del、template-update、honk、switch-honk、switch-singbox、mihomo、switch-mihomo）" ;;
+		""|full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update|honk|switch-honk|switch-singbox|mihomo|switch-mihomo|mihomo-rules|mihomo-template-update) ;;
+		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules、proxy、sub-add、sub-del、template-update、honk、switch-honk、switch-singbox、mihomo、switch-mihomo、mihomo-rules、mihomo-template-update）" ;;
 	esac
 	SINGBOX_VERSION="${SINGBOX_VERSION#v}"
 }
@@ -568,11 +574,19 @@ choose_mihomo_menu() {
 		printf '   \033[1;32m1\033[0m  安装 / 更新 mihomo  TUN · 订阅 · API 密码 · 面板 · 服务\n'
 		printf '   \033[1;32m2\033[0m  切换为 mihomo        停止并禁用其他内核，启用并启动 mihomo\n'
 		printf '   \033[1;32m3\033[0m  查看状态与面板地址\n'
+		printf '   \033[1;32m4\033[0m  手动更新规则集       更新本地规则缓存，校验后原子替换，不设定时\n'
+		printf '   \033[1;32m5\033[0m  更新配置模板         同步新模板策略组/规则，保留订阅与密码\n'
+		printf '   \033[1;32m6\033[0m  添加代理             GitHub 下载加速（ddyb / ghp / 自定义）\n'
 		printf '   \033[1;32m0\033[0m  返回主菜单（也可输入 q）\n'
 		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
 		printf '  \033[1;33m注意：mihomo 与 sing-box / honk 互斥，不能同时运行。\033[0m\n'
 		printf '  \033[2m面板可选：metacubexd / yacd / zashboard；API 端口 %s\033[0m\n' "$MIHOMO_API_PORT"
-		printf '\n  请选择 [0-3]: '
+		if [ -n "$PROXY_PREFIX" ]; then
+			printf '  GitHub 加速代理：\033[1;32m%s\033[0m\n' "$PROXY_PREFIX"
+		else
+			printf '  GitHub 加速代理：\033[2m未选择（默认下载）\033[0m\n'
+		fi
+		printf '\n  请选择 [0-6]: '
 		if ! read_choice; then printf '\n'; return 0; fi
 		case "$CHOICE" in
 			1) MODE=mihomo; return 0 ;;
@@ -583,9 +597,12 @@ choose_mihomo_menu() {
 					warn "尚未安装 mihomo（或缺少 $MIHOMO_CONFIG）；请先选择 1 安装"
 				fi ;;
 			3) show_mihomo_status; pause_enter; continue ;;
+			4) MODE=mihomo-rules; return 0 ;;
+			5) MODE=mihomo-template-update; return 0 ;;
+			6) manage_proxy; continue ;;
 			0|q) return 0 ;;
-			"") warn "请输入选项（0-3，或 q 返回主菜单）" ;;
-			*) warn "无效选择：$CHOICE（请输入 0-3，或 q 返回主菜单）" ;;
+			"") warn "请输入选项（0-6，或 q 返回主菜单）" ;;
+			*) warn "无效选择：$CHOICE（请输入 0-6，或 q 返回主菜单）" ;;
 		esac
 	done
 }
@@ -1804,6 +1821,7 @@ import_mihomo_config_package() {
 
 install_mihomo_files() {
 	install_file "$WORK_DIR/new-binary/mihomo" "$MIHOMO_BIN" 0755
+	install_file "$ASSET_DIR/rules/proxy-install-mihomo-update-rules" "$MIHOMO_RULES_UPDATER" 0755
 	if [ "$PLATFORM" = "openwrt" ]; then
 		install_file "$ASSET_DIR/init/mihomo.init" "$MIHOMO_INIT" 0755
 		# LuCI management page + constrained backend helper.
@@ -2140,6 +2158,55 @@ recover_failed_subscription_change() {
 		say "已恢复原配置，sing-box 正在运行"
 	else
 		warn "原配置已恢复，但 sing-box 未恢复运行；请检查服务日志"
+	fi
+}
+
+reload_mihomo_stable() {
+	local reload_ok=0 pids n=0 stable=0
+	if [ "$PLATFORM" = "openwrt" ] && [ -x "$MIHOMO_INIT" ]; then
+		"$MIHOMO_INIT" reload >/dev/null 2>&1 && reload_ok=1
+	elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+		systemctl reload mihomo.service >/dev/null 2>&1 && reload_ok=1
+	fi
+	if [ "$reload_ok" = 0 ]; then
+		pids=$(pidof mihomo 2>/dev/null || true)
+		[ -n "$pids" ] && kill -HUP $pids >/dev/null 2>&1 && reload_ok=1
+	fi
+	[ "$reload_ok" = 1 ] || return 1
+	while [ "$n" -lt 16 ]; do
+		sleep 1
+		n=$((n + 1))
+		if pidof mihomo >/dev/null 2>&1; then
+			stable=$((stable + 1))
+		else
+			stable=0
+		fi
+		if [ "$stable" -ge 4 ]; then return 0; fi
+	done
+	return 1
+}
+
+recover_failed_mihomo_change() {
+	local n=0 stable=0
+	ROLLBACK_ARMED=0
+	warn "mihomo 热加载后未保持运行，正在恢复原配置..."
+	rollback_snapshot >/dev/null 2>&1 || warn "恢复备份时出现错误，请检查 $BACKUP_DIR"
+	if [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+		systemctl reset-failed mihomo.service >/dev/null 2>&1 || true
+		systemctl restart mihomo.service >/dev/null 2>&1 || true
+	elif [ "$PLATFORM" = "openwrt" ] && [ -x "$MIHOMO_INIT" ]; then
+		"$MIHOMO_INIT" restart >/dev/null 2>&1 || true
+	fi
+	while [ "$n" -lt 15 ]; do
+		sleep 1
+		n=$((n + 1))
+		if pidof mihomo >/dev/null 2>&1; then stable=$((stable + 1)); else stable=0; fi
+		[ "$stable" -ge 2 ] && break
+	done
+	if [ "$stable" -ge 2 ]; then
+		say "已恢复原配置，mihomo 正在运行"
+	else
+		warn "原配置已恢复，但 mihomo 未恢复运行；请检查服务日志"
 	fi
 }
 
@@ -3073,6 +3140,7 @@ do_mihomo() {
 	say "备份现有文件到 $BACKUP_DIR"
 	snapshot_path "$MIHOMO_DIR" "mihomo-etc"
 	snapshot_path "$MIHOMO_BIN" "mihomo.bin"
+	snapshot_path "$MIHOMO_RULES_UPDATER" "proxy-install-mihomo-update-rules"
 	snapshot_path "/etc/sysctl.d/99-singbox.conf" "99-singbox.conf"
 	snapshot_path "$PI_LAUNCHER_SCRIPT" "proxy-install-install.sh"
 	snapshot_path "$PI_BIN" "proxy-install-pi"
@@ -3120,6 +3188,13 @@ do_mihomo() {
 	install_mihomo_files
 	install_pi_launcher
 	"$MIHOMO_BIN" -t -f "$MIHOMO_CONFIG" -d "$MIHOMO_DIR" > "$WORK_DIR/mihomo-check.log" 2>&1 || { cat "$WORK_DIR/mihomo-check.log" >&2; die "mihomo 配置校验失败（mihomo -t）"; }
+
+	if [ -x "$MIHOMO_RULES_UPDATER" ]; then
+		say "准备 mihomo 规则集缓存：下载到 /tmp → mihomo -t 校验 → 原子替换（失败不会影响当前配置/服务）"
+		if ! "$MIHOMO_RULES_UPDATER"; then
+			warn "首次 mihomo 规则缓存更新失败；保留当前远程规则配置，安装继续；不会自动重试，可稍后手动运行 $MIHOMO_RULES_UPDATER"
+		fi
+	fi
 
 	explain_engine_conflict
 	if singbox_running || singbox_enabled; then
@@ -3402,6 +3477,157 @@ do_rules_update() {
 	fi
 }
 
+do_mihomo_rules_update() {
+	[ -z "$CONFIG_PACKAGE" ] || die "mihomo-rules 模式不接受 --config"
+	mihomo_installed || die "尚未安装 mihomo（$MIHOMO_BIN 不存在）；请先运行：sh install.sh mihomo"
+	[ -f "$MIHOMO_CONFIG" ] || die "未找到 mihomo 配置 $MIHOMO_CONFIG；请先运行：sh install.sh mihomo"
+	[ -x "$MIHOMO_RULES_UPDATER" ] || die "未找到 $MIHOMO_RULES_UPDATER；请先运行：sh install.sh mihomo"
+	say "手动更新 mihomo 规则集：下载到 /tmp → mihomo -t 校验 → 原子替换（不创建定时任务）"
+	if "$MIHOMO_RULES_UPDATER"; then
+		say "mihomo 规则集更新完成；服务手动控制方式未改变"
+	else
+		die "mihomo 规则集更新失败；现有配置、规则文件和服务均保持不变"
+	fi
+}
+
+cleanup_removed_mihomo_rules() {
+	# Remove only rule cache files that were in the previous managed manifest
+	# and are neither in the new manifest nor referenced by the new config.
+	local candidate="$1" desired="$2" old_manifest="$3"
+	[ -f "$old_manifest" ] || return 0
+	awk -F '\t' -v OFS='\t' '
+		NR == FNR { wanted[$1] = 1; next }
+		NF && $0 !~ /^#/ && !($1 in wanted) { print $5 "\t" $1 }
+	' "$desired" "$old_manifest" > "$WORK_DIR/template-obsolete.tsv" || return 0
+	local file tag
+	while IFS="$(printf '\t')" read -r file tag; do
+		[ -n "$file" ] || continue
+		case "$file" in */*|*..*|.*) warn "跳过异常缓存名：$file"; continue ;; esac
+		grep -Fq "./rules/$file" "$candidate" && continue
+		if [ -f "$MIHOMO_DIR/rules/$file" ] && [ ! -L "$MIHOMO_DIR/rules/$file" ]; then
+			rm -f "$MIHOMO_DIR/rules/$file" && say "已移除模板不再使用的规则缓存：$file（原 $tag）"
+		fi
+	done < "$WORK_DIR/template-obsolete.tsv"
+}
+
+do_mihomo_template_update() {
+	[ -z "$CONFIG_PACKAGE" ] || die "mihomo-template-update 模式不接受 --config"
+	local cfg="$MIHOMO_CONFIG"
+	local old_tpl="$MIHOMO_DIR/config.example.yaml"
+	local new_tpl="$SCRIPT_DIR/config/mihomo.example.yaml"
+	local filter="$SCRIPT_DIR/config/merge-mihomo-template.awk"
+	local manifest="$MIHOMO_DIR/rules.sources.tsv"
+	local rules_dir="$MIHOMO_DIR/rules"
+	local updater="$MIHOMO_RULES_UPDATER"
+	[ -f "$cfg" ] || die "未找到 $cfg，请先运行 mihomo 安装"
+	[ -f "$old_tpl" ] || die "未找到已安装的旧模板 $old_tpl，无法识别受管策略组；请勿手工删除该文件"
+	[ -f "$new_tpl" ] || die "新配置模板缺失：$new_tpl"
+	[ -f "$filter" ] || die "模板合并规则缺失：$filter"
+	[ -x "$MIHOMO_BIN" ] || die "未找到 mihomo 可执行文件"
+	[ -x "$updater" ] || die "未找到 $updater；请先运行 mihomo 安装"
+	command -v awk >/dev/null 2>&1 || die "未找到 awk"
+	prepare_workdir
+	local was_running=0 was_enabled=0 local_mode=0 need_rules=0 geo_prefix tmp
+	if pidof mihomo >/dev/null 2>&1; then was_running=1; fi
+	if mihomo_enabled; then was_enabled=1; fi
+	init_backup
+	snapshot_path "$cfg" "config.yaml"
+	snapshot_path "$old_tpl" "config.example.yaml"
+	if [ -e "$manifest" ]; then snapshot_path "$manifest" "rules.sources.tsv"; fi
+	printf 'BACKUP_KIND=mihomo\nWAS_RUNNING=%s\nWAS_ENABLED=%s\n' "$was_running" "$was_enabled" > "$BACKUP_DIR/state.env"
+	ROLLBACK_ARMED=1
+	say "备份原配置、模板和规则清单到 $BACKUP_DIR"
+
+	geo_prefix="${PROXY_PREFIX:-https://gh-proxy.com/}"
+	case "$geo_prefix" in
+		*/) ;;
+		*) geo_prefix="${geo_prefix}/" ;;
+	esac
+	local desired="$WORK_DIR/template-desired.tsv"
+	"$updater" manifest "$new_tpl" "$geo_prefix" > "$desired" || die "无法从新模板生成规则清单"
+	[ -s "$desired" ] || die "新模板规则清单为空"
+	awk -F "$(printf '\t')" '
+		NF != 5 || $1 == "" || $1 ~ /[^A-Za-z0-9_.-]/ || $5 == "" || $5 ~ /[\/.]/ { bad = 1 }
+		{ if (seen[$1]++) bad = 1 }
+		END { exit bad ? 1 : 0 }
+	' "$desired" || die "新模板规则清单格式无效或存在重复标签"
+
+	if [ -s "$manifest" ]; then local_mode=1; fi
+	if [ "$local_mode" = 1 ]; then
+		local tag _beh _fmt _url file
+		while IFS="$(printf '\t')" read -r tag _beh _fmt _url file; do
+			[ -n "$tag" ] || continue
+			[ -s "$rules_dir/$file" ] || need_rules=1
+		done < "$desired"
+		awk 'NF && $0 !~ /^#/' "$manifest" | LC_ALL=C sort > "$WORK_DIR/template-manifest.current"
+		LC_ALL=C sort "$desired" > "$WORK_DIR/template-manifest.desired"
+		cmp -s "$WORK_DIR/template-manifest.current" "$WORK_DIR/template-manifest.desired" || need_rules=1
+	fi
+
+	if [ "$local_mode" = 1 ] && [ "$need_rules" = 1 ]; then
+		local union="$WORK_DIR/template-rule-union.tsv"
+		awk -F '\t' '
+			NR == FNR { wanted[$1] = 1; next }
+			NF && $0 !~ /^#/ && !($1 in wanted) { print }
+		' "$desired" "$manifest" > "$union" || die "无法生成模板规则并集清单"
+		cat "$desired" >> "$union" || die "无法准备模板规则清单"
+		[ -s "$union" ] || die "模板规则并集清单为空"
+		say "新模板需要未缓存规则集：先下载并验证规则缓存（旧配置暂不替换）..."
+		install_file "$union" "$manifest" 0600
+		if ! "$updater" > "$WORK_DIR/template-rules-update.log" 2>&1; then
+			tail -n 8 "$WORK_DIR/template-rules-update.log" >&2 || true
+			die "新模板规则下载/校验失败；已恢复旧模板、旧清单和配置"
+		fi
+		say "新模板所需规则集已下载并校验"
+	fi
+
+	local candidate="$WORK_DIR/template.new.yaml"
+	awk -v live="$cfg" -v old="$old_tpl" -v new="$new_tpl" \
+		-v geo_prefix="$geo_prefix" -v api_port="$MIHOMO_API_PORT" \
+		-v local_mode="$local_mode" -v desired="$desired" \
+		-f "$filter" > "$candidate" || die "合并新模板策略组和规则失败"
+	if grep -q '__[A-Z_][A-Z0-9_]*__' "$candidate"; then
+		die "合并后的 mihomo 配置仍包含未替换占位符"
+	fi
+
+	awk '!/^[ \t]*#/ && NF { sub(/\r$/, ""); print }' "$cfg" > "$WORK_DIR/template-live.norm"
+	awk '!/^[ \t]*#/ && NF { sub(/\r$/, ""); print }' "$candidate" > "$WORK_DIR/template-new.norm"
+	if cmp -s "$WORK_DIR/template-live.norm" "$WORK_DIR/template-new.norm"; then
+		install_file "$new_tpl" "$old_tpl" 0600
+		if [ "$local_mode" = 1 ]; then install_file "$desired" "$manifest" 0600; fi
+		ROLLBACK_ARMED=0
+		say "策略组和规则已是最新模板，无需修改配置或重启服务；已同步已安装模板文件"
+		if [ "$local_mode" = 1 ] && [ -f "$BACKUP_DIR/files/rules.sources.tsv" ]; then
+			cleanup_removed_mihomo_rules "$candidate" "$desired" "$BACKUP_DIR/files/rules.sources.tsv"
+		fi
+		return 0
+	fi
+
+	say "模板差异：策略组、规则、规则集与 DNS 等受管配置将按新模板更新"
+	say "保留 proxy-providers（订阅）、API 密码、面板地址及自定义策略组/规则/规则集"
+	install_file "$candidate" "$cfg" 0600
+	install_file "$new_tpl" "$old_tpl" 0600
+	if [ "$local_mode" = 1 ]; then install_file "$desired" "$manifest" 0600; fi
+	if [ "$was_running" = 1 ]; then
+		if ! reload_mihomo_stable; then
+			recover_failed_mihomo_change
+			die "模板更新失败：热加载后 mihomo 未保持运行，已回滚原配置"
+		fi
+		say "mihomo 已热加载并保持运行"
+	else
+		if [ "$PLATFORM" = "debian" ]; then
+			say "mihomo 当前未运行，配置已保存；请手动执行：systemctl start mihomo"
+		else
+			say "mihomo 当前未运行，配置已保存；请手动执行：$MIHOMO_INIT start"
+		fi
+	fi
+	ROLLBACK_ARMED=0
+	if [ "$local_mode" = 1 ] && [ -f "$BACKUP_DIR/files/rules.sources.tsv" ]; then
+		cleanup_removed_mihomo_rules "$candidate" "$desired" "$BACKUP_DIR/files/rules.sources.tsv"
+	fi
+	say "mihomo 配置模板更新完成；备份在 $BACKUP_DIR"
+}
+
 # ---------- entry ----------
 parse_args "$@"
 require_root
@@ -3432,6 +3658,8 @@ case "$MODE" in
 	template-update) do_template_update ;;
 	honk) do_honk ;;
 	mihomo) do_mihomo ;;
+	mihomo-rules) do_mihomo_rules_update ;;
+	mihomo-template-update) do_mihomo_template_update ;;
 	switch-honk) do_switch_engine honk ;;
 	switch-singbox) do_switch_engine singbox ;;
 	switch-mihomo) do_switch_engine mihomo ;;
