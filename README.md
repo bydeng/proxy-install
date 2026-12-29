@@ -223,7 +223,7 @@ sing-box（TUN）、mihomo（TUN）与 honk（eBPF）都会接管系统转发、
 ### mihomo（Clash.Meta）
 
 - 安装：`sh install.sh mihomo` 或主菜单 → `3` mihomo 管理菜单 → `1`（OpenWrt 使用 procd；Debian/Ubuntu 使用 systemd）。安装时会先准备本地规则集缓存；下载或校验失败只告警并保留远程规则配置，安装继续，之后可手动运行 `sh install.sh mihomo-rules`。
-- 配置模板：`config/mihomo.example.yaml`，仓库内**不包含任何订阅地址或节点**；TUN 协议栈默认使用 mihomo 自研的 `mips` 栈（可选 `system/gvisor/mixed/mips`）；首次安装会提示输入：
+- 配置模板：`config/mihomo.example.yaml`，仓库内**不包含任何订阅地址或节点**；TUN 协议栈默认使用 mihomo 自研的 `mips` 栈（可选 `system/gvisor/mixed/mips`）；Linux 下通过 `tun.route-exclude-address-set: [cn_ip]` 让大陆 IP 在 nftables 层直接放行、跳过 mihomo 核心（`cn_ip` 规则集等价 `geoip:cn`；`cn_domain` 等价的 `geosite:cn` 已由 `fake-ip-filter` 返回真实 IP，落入 `cn_ip` 时同样绕过，其余仍由规则直连）；首次安装会提示输入：
   - 节点订阅 URL（写入 `proxy-providers.sub`，可用 `PROXY_INSTALL_SUBSCRIPTION_URL` 非交互传入）；
   - API 密码（写入 `secret`，Clash 面板登录用；可用 `PROXY_INSTALL_MIHOMO_SECRET` 或 `PROXY_INSTALL_API_SECRET` 传入）；
   - Clash 面板三选一（按 GitHub 热度）：`MetaCubeXD`（默认，MetaCubeX 官方面板）/ `Yacd` / `Zashboard`；也可用 `PROXY_INSTALL_MIHOMO_UI` 指定。

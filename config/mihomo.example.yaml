@@ -102,6 +102,12 @@ tun:
   auto-route: true
   auto-redirect: true
   auto-detect-interface: true
+  # 大陆 IP（cn_ip 为 ipcidr 规则集）在 nftables 层直接放行，跳过 mihomo 核心；
+  # 需要 Linux + nftables + auto-route/auto-redirect，且不能与 routing-mark 同时使用。
+  # cn_domain（geosite:cn）已包含在 dns.fake-ip-filter 中，返回真实 IP 后若落入
+  # cn_ip 也会绕过核心；否则仍由 RULE-SET,cn_domain,DIRECT 经核心直连。
+  route-exclude-address-set:
+    - cn_ip
 
 proxy-groups:
   - name: 节点选择
