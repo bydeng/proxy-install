@@ -220,6 +220,7 @@ if grep -qE '0\.0\.0\.0:(9090|9095|9527)' config/mihomo.example.yaml; then fail 
 grep -q '^  fake-ip-range: 198\.18\.0\.0/16$' config/mihomo.example.yaml || fail "mihomo fake-ip-range must stay in benchmark range"
 if grep -qE 'GEOSITE,|GEOIP,' config/mihomo.example.yaml; then fail "mihomo template must use rule-providers instead of geosite/geoip geodata"; fi
 grep -q '^  - name: 谷歌服务$' config/mihomo.example.yaml || fail "mihomo Google group missing"
+grep -A1 '^  - name: 谷歌服务$' config/mihomo.example.yaml | grep -q 'IconSet/Color/Google_Search.png$' || fail "mihomo Google group icon must use Google_Search.png"
 grep -q '^  - name: GitHub$' config/mihomo.example.yaml || fail "mihomo GitHub group missing"
 grep -q '^  - name: 微软服务$' config/mihomo.example.yaml || fail "mihomo Microsoft group missing"
 grep -q 'RULE-SET,Steam,游戏平台' config/mihomo.example.yaml || fail "mihomo Steam proxy rule missing"
