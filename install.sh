@@ -20,6 +20,10 @@ SB_INIT="/etc/init.d/sing-box"
 LUCI_BASE="/www/luci-static/resources/view/singbox"
 LUCI_CTL="/usr/libexec/singbox-ctl"
 RULES_UPDATER="/usr/libexec/proxy-install-update-rules"
+# `pi` shortcut installed by full/honk: opens this installer's interactive menu.
+PI_BIN="/usr/local/bin/pi"
+PI_LAUNCHER_DIR="/usr/libexec/proxy-install"
+PI_LAUNCHER_SCRIPT="$PI_LAUNCHER_DIR/install.sh"
 # honk (eBPF transparent proxy engine). Kept separate from sing-box: only one
 # engine may be enabled/running at a time.
 HONK_DIR="/etc/honk"
@@ -90,6 +94,30 @@ say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[proxy-install] WARNING:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m[proxy-install] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
+read_choice() {
+	# Read one line from the terminal into CHOICE (trimmed, lowercased).
+	# Returns 1 on EOF so callers can go back safely instead of looping.
+	CHOICE=""
+	if [ -r /dev/tty ]; then
+		IFS= read -r CHOICE < /dev/tty || return 1
+	else
+		IFS= read -r CHOICE || return 1
+	fi
+	CHOICE=$(printf '%s' "$CHOICE" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+	return 0
+}
+
+pause_enter() {
+	printf '  按回车返回...'
+	read_choice >/dev/null 2>&1 || true
+	printf '\n'
+}
+
+menu_context_line() {
+	printf '  \033[2m系统：%s（%s） · GitHub 加速代理：%s\033[0m\n' \
+		"${DISTRO_NAME:-未知}" "${ARCH:-未知}" "${PROXY_PREFIX:-未选择}"
+}
+
 usage() {
 	cat <<'EOF'
 proxy-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键安装器
@@ -140,6 +168,7 @@ proxy-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键�
   sing-box 与 honk 都是透明代理内核，不能同时启用/运行；脚本会强制只保留一个。
   被停用的引擎配置保持不变，可随时用 switch-singbox / switch-honk 切回。
 
+安装快捷命令: full / honk 安装完成后，可在目标机终端直接输入 pi 打开本交互菜单。
 支持: OpenWrt/ImmortalWrt 25.x、Debian、Ubuntu；uname -m = x86_64 或 aarch64。
       sing-box: OpenWrt 使用 procd + LuCI；Debian/Ubuntu 使用 systemd + Yacd。
       honk: OpenWrt/ImmortalWrt 25.12+（daeuniverse apk 源）或 Debian/Ubuntu（systemd，
@@ -366,29 +395,30 @@ choose_main_menu() {
 	printf '\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
 	printf '  \033[1;37mproxy-install\033[0m  ·  选择代理内核\n'
 	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
+	menu_context_line
+	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
 	printf '   \033[1;32m1\033[0m  sing-box   \033[2m%s\033[0m\n' "$(engine_status_label singbox)"
 	printf '      \033[2mTUN 透明代理 · 28 策略组 · Yacd / LuCI · 规则集缓存\033[0m\n'
 	printf '   \033[1;32m2\033[0m  honk       \033[2m%s\033[0m\n' "$(engine_status_label honk)"
 	printf '      \033[2meBPF 透明代理（实验性）· 标准配置 · doona 面板 :%s\033[0m\n' "$HONK_API_PORT"
 	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
 	printf '   \033[1;32m3\033[0m  切换代理内核（sing-box ↔ honk）\n'
-	printf '   \033[1;32m0\033[0m  退出\n'
+	printf '   \033[1;32m0\033[0m  退出（也可输入 q）\n'
 	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
 	printf '  \033[1;33m提示：sing-box 与 honk 互斥，同一时间只能运行一个；切换会自动停止并禁用另一个。\033[0m\n'
 	printf '\n  请选择 [0-3]: '
-	local choice=""
-	if [ -r /dev/tty ]; then read -r choice < /dev/tty || true; else read -r choice || true; fi
-	case "$choice" in
+	if ! read_choice; then printf '\n'; exit 0; fi
+	case "$CHOICE" in
 		1) choose_singbox_menu ;;
 		2) choose_honk_menu ;;
 		3) interactive_switch_engine ;;
-		0|"") exit 0 ;;
-		*) warn "无效选择：$choice" ;;
+		0|q) exit 0 ;;
+		"") warn "请输入选项（0-3，或 q 退出）" ;;
+		*) warn "无效选择：$CHOICE（请输入 0-3，或 q 退出）" ;;
 	esac
 }
 
 choose_singbox_menu() {
-	local choice=""
 	while :; do
 		printf '\n'
 		printf '\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
@@ -408,7 +438,7 @@ choose_singbox_menu() {
 		printf '   \033[1;32m8\033[0m  更新配置模板        同步新模板的策略组/规则，保留订阅与密钥\n'
 		printf '  \033[1;36m内核切换\033[0m\n'
 		printf '   \033[1;32m9\033[0m  切换为 sing-box      停止并禁用 honk，启用并启动 sing-box\n'
-		printf '   \033[1;32m0\033[0m  返回主菜单\n'
+		printf '   \033[1;32m0\033[0m  返回主菜单（也可输入 q）\n'
 		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
 		if [ -n "$PROXY_PREFIX" ]; then
 			printf '  GitHub 加速代理：\033[1;32m%s\033[0m\n' "$PROXY_PREFIX"
@@ -416,9 +446,8 @@ choose_singbox_menu() {
 			printf '  GitHub 加速代理：\033[2m未选择（默认下载）\033[0m\n'
 		fi
 		printf '\n  请选择 [0-9]: '
-		choice=""
-		if [ -r /dev/tty ]; then read -r choice < /dev/tty || true; else read -r choice || true; fi
-		case "$choice" in
+		if ! read_choice; then printf '\n'; return 0; fi
+		case "$CHOICE" in
 			1) MODE=full; return 0 ;;
 			2) MODE=yacd; return 0 ;;
 			3) MODE=yacd-update; return 0 ;;
@@ -433,14 +462,14 @@ choose_singbox_menu() {
 				else
 					warn "尚未安装 sing-box；请先选择 1 全量安装"
 				fi ;;
-			0|"") return 0 ;;
-			*) warn "无效选择：$choice" ;;
+			0|q) return 0 ;;
+			"") warn "请输入选项（0-9，或 q 返回主菜单）" ;;
+			*) warn "无效选择：$CHOICE（请输入 0-9，或 q 返回主菜单）" ;;
 		esac
 	done
 }
 
 choose_honk_menu() {
-	local choice=""
 	while :; do
 		printf '\n'
 		printf '\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
@@ -449,14 +478,13 @@ choose_honk_menu() {
 		printf '   \033[1;32m1\033[0m  安装 / 更新 honk    标准配置 · 依赖 · 服务 · doona 面板 :%s\n' "$HONK_API_PORT"
 		printf '   \033[1;32m2\033[0m  切换为 honk          停止并禁用 sing-box，启用并启动 honk\n'
 		printf '   \033[1;32m3\033[0m  查看状态与面板地址\n'
-		printf '   \033[1;32m0\033[0m  返回主菜单\n'
+		printf '   \033[1;32m0\033[0m  返回主菜单（也可输入 q）\n'
 		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
 		printf '  \033[1;33m注意：honk 与 sing-box 互斥，不能同时运行；honk 目前为实验性引擎。\033[0m\n'
 		printf '  \033[2mOpenWrt/ImmortalWrt 25.12+ 或 Debian/Ubuntu（systemd，内核 ≥ 6.12）\033[0m\n'
 		printf '\n  请选择 [0-3]: '
-		choice=""
-		if [ -r /dev/tty ]; then read -r choice < /dev/tty || true; else read -r choice || true; fi
-		case "$choice" in
+		if ! read_choice; then printf '\n'; return 0; fi
+		case "$CHOICE" in
 			1) MODE=honk; return 0 ;;
 			2)
 				if honk_installed && [ -f "$HONK_CONFIG" ]; then
@@ -464,9 +492,10 @@ choose_honk_menu() {
 				else
 					warn "尚未安装 honk（或缺少 $HONK_CONFIG）；请先选择 1 安装"
 				fi ;;
-			3) show_honk_status; continue ;;
-			0|"") return 0 ;;
-			*) warn "无效选择：$choice" ;;
+			3) show_honk_status; pause_enter; continue ;;
+			0|q) return 0 ;;
+			"") warn "请输入选项（0-3，或 q 返回主菜单）" ;;
+			*) warn "无效选择：$CHOICE（请输入 0-3，或 q 返回主菜单）" ;;
 		esac
 	done
 }
@@ -478,14 +507,21 @@ interactive_switch_engine() {
 	elif singbox_running || singbox_enabled; then
 		target="honk"
 	elif singbox_installed && honk_installed; then
-		printf '  sing-box 与 honk 均未运行；请输入要切换启动的引擎 [singbox/honk]: '
-		local answer=""
-		if [ -r /dev/tty ]; then read -r answer < /dev/tty || answer=""; else read -r answer || answer=""; fi
-		case "$answer" in
-			singbox) target="singbox" ;;
-			honk) target="honk" ;;
-			*) warn "无效选择：$answer"; return 0 ;;
-		esac
+		while :; do
+			printf '\n  sing-box 与 honk 均未运行；请选择要切换启动的引擎：\n'
+			printf '   \033[1;32m1\033[0m) sing-box\n'
+			printf '   \033[1;32m2\033[0m) honk\n'
+			printf '   \033[1;32m0\033[0m) 取消\n'
+			printf '\n  请选择 [0-2]: '
+			if ! read_choice; then printf '\n'; return 0; fi
+			case "$CHOICE" in
+				1|singbox) target="singbox"; break ;;
+				2|honk) target="honk"; break ;;
+				0|q) return 0 ;;
+				"") warn "请输入选项（0-2，或 q 取消）" ;;
+				*) warn "无效选择：$CHOICE（请输入 0-2，或 q 取消）" ;;
+			esac
+		done
 	elif singbox_installed; then
 		target="singbox"
 	elif honk_installed; then
@@ -783,13 +819,17 @@ manage_proxy() {
 		printf '\n  \033[1;36m操作\033[0m\n' > /dev/tty
 		printf '    \033[1;32ma\033[0m) 添加自定义代理地址\n' > /dev/tty
 		printf '    \033[1;32mc\033[0m) 清除 / 不使用加速代理\n' > /dev/tty
-		printf '    \033[1;32m0\033[0m) 返回主菜单\n' > /dev/tty
+		printf '    \033[1;32m0\033[0m) 返回主菜单（也可输入 q）\n' > /dev/tty
 		printf '\n  \033[2m环境变量 PROXY_INSTALL_GITHUB_PROXY 可临时覆盖当前选择\033[0m\n' > /dev/tty
 		printf '  请选择: ' > /dev/tty
-		choice=""
-		IFS= read -r choice < /dev/tty || choice=""
+		if ! read_choice; then
+			printf '\n' > /dev/tty
+			rm -f "$list"
+			return 0
+		fi
+		choice="$CHOICE"
 		case "$choice" in
-			0|"")
+			0|q|"")
 				rm -f "$list"
 				return 0 ;;
 			a|A)
@@ -892,6 +932,7 @@ check_platform() {
 			*) die "OpenWrt 仅支持 25.x，当前：${DISTRIB_DESCRIPTION:-${rel:-未知}}" ;;
 		esac
 		PLATFORM="openwrt"
+		PI_BIN="/usr/bin/pi"
 		DISTRO_NAME="${DISTRIB_DESCRIPTION:-OpenWrt $rel}"
 	elif [ -r /etc/os-release ]; then
 		# shellcheck disable=SC1091
@@ -899,6 +940,7 @@ check_platform() {
 		case "${ID:-}" in
 			debian|ubuntu)
 				PLATFORM="debian"
+				PI_BIN="/usr/local/bin/pi"
 				DISTRO_NAME="${PRETTY_NAME:-${NAME:-$ID}}"
 				command -v apt-get >/dev/null 2>&1 || die "检测到 Debian/Ubuntu 但未找到 apt-get"
 				;;
@@ -1181,6 +1223,26 @@ install_file() {
 	cp "$src" "$tmp" || die "写入失败：$dest"
 	chmod "$mode" "$tmp" || die "设置权限失败：$dest"
 	mv -f "$tmp" "$dest" || die "替换失败：$dest"
+}
+
+install_pi_launcher() {
+	# Install the `pi` shortcut that opens this installer's interactive menu.
+	# Only install.sh is persisted; when the local assets/ directory is absent,
+	# the install.sh bootstrap step downloads the current repo tarball on demand.
+	local tmp
+	[ -n "$PI_BIN" ] || return 0
+	[ -f "$SCRIPT_DIR/install.sh" ] || { warn "未找到 install.sh，跳过 pi 快捷命令安装"; return 0; }
+	install_file "$SCRIPT_DIR/install.sh" "$PI_LAUNCHER_SCRIPT" 0755
+	mkdir -p "$(dirname "$PI_BIN")" || die "无法创建 $(dirname "$PI_BIN")"
+	tmp="${PI_BIN}.proxy-install.$$"
+	{
+		printf '#!/bin/sh\n'
+		printf '# proxy-install interactive launcher: type pi to open the menu.\n'
+		printf "exec sh '%s' \"\$@\"\n" "$PI_LAUNCHER_SCRIPT"
+	} > "$tmp" || { rm -f "$tmp"; die "写入 pi 快捷命令失败"; }
+	chmod 0755 "$tmp" || { rm -f "$tmp"; die "设置 pi 快捷命令权限失败"; }
+	mv -f "$tmp" "$PI_BIN" || { rm -f "$tmp"; die "替换 pi 快捷命令失败"; }
+	say "已安装快捷命令：在终端输入 pi 直接打开 proxy-install 交互菜单（$PI_BIN）"
 }
 
 import_config_package() {
@@ -1560,11 +1622,15 @@ do_sub_del() {
 			i=$((i + 1))
 			printf '  %s) %s\n' "$i" "$p" > /dev/tty
 		done < "$list"
-		printf '  0) 取消\n  请选择 [0-%s]: ' "$i" > /dev/tty
-		choice=""
-		IFS= read -r choice < /dev/tty || choice=""
+		printf '  0) 取消\n  请选择 [0-%s]（q 取消）: ' "$i" > /dev/tty
+		if ! read_choice; then
+			printf '\n' > /dev/tty
+			say "已取消删除订阅"
+			return 0
+		fi
+		choice="$CHOICE"
 		case "$choice" in
-			0|"") say "已取消删除订阅"; return 0 ;;
+			0|q|"") say "已取消删除订阅"; return 0 ;;
 			*[!0-9]*) die "无效选择：$choice" ;;
 		esac
 		if [ "$choice" -lt 1 ] || [ "$choice" -gt "$i" ]; then die "无效选择：$choice"; fi
@@ -2406,6 +2472,8 @@ do_honk() {
 	fi
 	snapshot_path "$HONK_CONFIG" "honk-config.dae"
 	snapshot_path "/etc/sysctl.d/99-singbox.conf" "99-singbox.conf"
+	snapshot_path "$PI_LAUNCHER_SCRIPT" "proxy-install-install.sh"
+	snapshot_path "$PI_BIN" "proxy-install-pi"
 	if honk_running; then WAS_RUNNING=1; else WAS_RUNNING=0; fi
 	if honk_enabled; then WAS_ENABLED=1; else WAS_ENABLED=0; fi
 	if singbox_running; then SINGBOX_WAS_RUNNING=1; else SINGBOX_WAS_RUNNING=0; fi
@@ -2447,6 +2515,7 @@ do_honk() {
 		if [ -x /etc/init.d/rpcd ]; then /etc/init.d/rpcd restart >/dev/null 2>&1 || warn "rpcd 重启失败"; fi
 		rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null || true
 	fi
+	install_pi_launcher
 	ROLLBACK_ARMED=0
 	say "honk 安装完成并已激活；备份：$BACKUP_DIR"
 	show_honk_access_info
@@ -2468,6 +2537,8 @@ do_full() {
 	snapshot_path "/etc/sysctl.d/99-singbox.conf" "99-singbox.conf"
 	snapshot_path "/root/singbox_backup/backup.sh" "backup.sh"
 	snapshot_path "$RULES_UPDATER" "proxy-install-update-rules"
+	snapshot_path "$PI_LAUNCHER_SCRIPT" "proxy-install-install.sh"
+	snapshot_path "$PI_BIN" "proxy-install-pi"
 	if [ "$PLATFORM" = "openwrt" ]; then
 		snapshot_path "$SB_INIT" "sing-box.init"
 		snapshot_path "/etc/crontabs/root" "crontab-root"
@@ -2507,6 +2578,7 @@ do_full() {
 
 	prepare_singbox_dir
 	install_full_files
+	install_pi_launcher
 	# Full install always (re)applies the icon style; this is idempotent.
 	if [ -f "$SINGBOX_DIR/ui/index.html" ]; then
 		inject_yacd

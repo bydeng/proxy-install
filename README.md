@@ -60,6 +60,8 @@ sh /tmp/proxy-install.sh
 
 > ⚠️ sing-box 与 honk **互斥，不能同时运行**。详见下方“代理内核选择与冲突说明”。
 
+`full` / `honk` 安装成功后会在目标机安装快捷命令 **`pi`**（OpenWrt：`/usr/bin/pi`；Debian/Ubuntu：`/usr/local/bin/pi`）。之后在目标机终端直接输入 `pi` 即可打开本脚本的交互菜单；`pi` 调用 `/usr/libexec/proxy-install/install.sh` 的安装器副本，需要 `assets/` 的模式会按需下载最新源码包。
+
 sing-box 管理菜单：
 
 1. **全量安装 / 更新**：sing-box 二进制、配置结构、依赖、procd/systemd 服务、OpenWrt LuCI（仅 OpenWrt）、Yacd 图标、备份任务、sysctl。
@@ -422,6 +424,8 @@ tar -czf proxy-install-private.tar.gz -C /etc/singbox .
 | `/usr/libexec/singbox-ctl` | **OpenWrt** LuCI 的受限后端 helper |
 | `/usr/share/luci/menu.d/luci-app-singbox.json` | **OpenWrt** LuCI 菜单“服务 → sing-box” |
 | `/usr/share/rpcd/acl.d/luci-app-singbox.json` | **OpenWrt** rpcd ACL |
+| `/usr/bin/pi`（OpenWrt）/ `/usr/local/bin/pi`（Debian/Ubuntu） | `full` / `honk` 安装的快捷命令，输入 `pi` 直接打开交互菜单 |
+| `/usr/libexec/proxy-install/install.sh` | `pi` 调用的安装器副本（本地无 `assets/` 时按需下载最新源码包） |
 
 LuCI 管理页功能：运行状态、启动/停止/重启、开机自启、版本与 GitHub 更新检查、配置编辑（JSON 语法 + `sing-box check` 校验 + 热加载）、服务日志、添加/删除 `providers`。
 
@@ -604,8 +608,8 @@ B=/root/proxy-install-backups/<时间戳-PID>
 
 如需彻底清理且无需回退：
 
-- **OpenWrt**：停止并禁用 `/etc/init.d/sing-box`，删除 `/etc/singbox`、procd 脚本、二进制、LuCI 四个文件、`/usr/libexec/proxy-install-update-rules`、备份脚本与 crontab 对应行、sysctl 文件；重启 rpcd/cron。
-- **Debian/Ubuntu**：`systemctl disable --now sing-box`，删除 `/etc/singbox`、`/etc/systemd/system/sing-box.service`、`/etc/systemd/system/multi-user.target.wants/sing-box.service`、`/usr/local/libexec/singbox-wait-wan`、`/usr/libexec/proxy-install-update-rules`、二进制、`/etc/cron.d/proxy-install-backup`、备份脚本、sysctl 文件，然后执行 `systemctl daemon-reload`。没有安装 LuCI/rpcd 文件。
+- **OpenWrt**：停止并禁用 `/etc/init.d/sing-box`，删除 `/etc/singbox`、procd 脚本、二进制、LuCI 四个文件、`/usr/libexec/proxy-install-update-rules`、`/usr/libexec/proxy-install`、`/usr/bin/pi`、备份脚本与 crontab 对应行、sysctl 文件；重启 rpcd/cron。
+- **Debian/Ubuntu**：`systemctl disable --now sing-box`，删除 `/etc/singbox`、`/etc/systemd/system/sing-box.service`、`/etc/systemd/system/multi-user.target.wants/sing-box.service`、`/usr/local/libexec/singbox-wait-wan`、`/usr/libexec/proxy-install-update-rules`、`/usr/libexec/proxy-install`、`/usr/local/bin/pi`、二进制、`/etc/cron.d/proxy-install-backup`、备份脚本、sysctl 文件，然后执行 `systemctl daemon-reload`。没有安装 LuCI/rpcd 文件。
 
 删除真实配置前请确认你有私有备份。
 
