@@ -276,6 +276,8 @@ grep -q '4) MODE=mihomo-rules' install.sh || fail "mihomo menu rule-update optio
 grep -q '5) MODE=mihomo-template-update' install.sh || fail "mihomo menu template-update option missing"
 grep -q '手动更新规则集' install.sh || fail "mihomo menu rule-update label missing"
 grep -q 'rules.sources.tsv' install.sh assets/rules/proxy-install-mihomo-update-rules || fail "mihomo rule manifest missing"
+grep -q '未找到已安装的规则更新器' install.sh || fail "mihomo updater source-package fallback missing"
+grep -q 'tar -tzf "\$tmp/repo.tar.gz" 2>/dev/null' install.sh || fail "bootstrap tar listing must suppress SIGPIPE stderr"
 grep -q 'switch-mihomo) do_switch_engine mihomo' install.sh || fail "mihomo switch dispatch missing"
 grep -q 'MIHOMO_API_PORT="9096"' install.sh || fail "mihomo API port constant missing"
 grep -q 'PROXY_INSTALL_MIHOMO_SECRET' install.sh || fail "mihomo API secret prompt missing"

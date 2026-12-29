@@ -355,7 +355,7 @@ bootstrap_if_needed() {
 		die "解压 proxy-install 资源失败"
 	fi
 	local top
-	top=$(tar -tzf "$tmp/repo.tar.gz" | head -n 1 | cut -d/ -f1)
+	top=$(tar -tzf "$tmp/repo.tar.gz" 2>/dev/null | head -n 1 | cut -d/ -f1)
 	[ -n "$top" ] && [ -f "$tmp/$top/install.sh" ] || { rm -rf "$tmp"; die "资源包结构异常"; }
 	say "资源准备完成，启动安装/更新流程..."
 	if [ $# -gt 0 ]; then
@@ -3200,9 +3200,9 @@ do_mihomo() {
 	install_pi_launcher
 	"$MIHOMO_BIN" -t -f "$MIHOMO_CONFIG" -d "$MIHOMO_DIR" > "$WORK_DIR/mihomo-check.log" 2>&1 || { cat "$WORK_DIR/mihomo-check.log" >&2; die "mihomo 配置校验失败（mihomo -t）"; }
 
-	if [ -x "$MIHOMO_RULES_UPDATER" ]; then
+	if [ -f "$MIHOMO_RULES_UPDATER" ]; then
 		say "准备 mihomo 规则集缓存：下载到 /tmp → mihomo -t 校验 → 原子替换（失败不会影响当前配置/服务）"
-		if ! "$MIHOMO_RULES_UPDATER"; then
+		if ! sh "$MIHOMO_RULES_UPDATER"; then
 			warn "首次 mihomo 规则缓存更新失败；保留当前远程规则配置，安装继续；不会自动重试，可稍后手动运行 $MIHOMO_RULES_UPDATER"
 		fi
 	fi
@@ -3492,9 +3492,14 @@ do_mihomo_rules_update() {
 	[ -z "$CONFIG_PACKAGE" ] || die "mihomo-rules 模式不接受 --config"
 	mihomo_installed || die "尚未安装 mihomo（$MIHOMO_BIN 不存在）；请先运行：sh install.sh mihomo"
 	[ -f "$MIHOMO_CONFIG" ] || die "未找到 mihomo 配置 $MIHOMO_CONFIG；请先运行：sh install.sh mihomo"
-	[ -x "$MIHOMO_RULES_UPDATER" ] || die "未找到 $MIHOMO_RULES_UPDATER；请先运行：sh install.sh mihomo"
+	local updater="$MIHOMO_RULES_UPDATER"
+	if [ ! -f "$updater" ] && [ -f "$ASSET_DIR/rules/proxy-install-mihomo-update-rules" ]; then
+		updater="$ASSET_DIR/rules/proxy-install-mihomo-update-rules"
+		say "未找到已安装的规则更新器，改用源码包自带更新器：$updater"
+	fi
+	[ -f "$updater" ] || die "未找到 $MIHOMO_RULES_UPDATER；请先运行：sh install.sh mihomo"
 	say "手动更新 mihomo 规则集：下载到 /tmp → mihomo -t 校验 → 原子替换（不创建定时任务）"
-	if "$MIHOMO_RULES_UPDATER"; then
+	if sh "$updater"; then
 		say "mihomo 规则集更新完成；服务手动控制方式未改变"
 	else
 		die "mihomo 规则集更新失败；现有配置、规则文件和服务均保持不变"
@@ -3530,12 +3535,16 @@ do_mihomo_template_update() {
 	local manifest="$MIHOMO_DIR/rules.sources.tsv"
 	local rules_dir="$MIHOMO_DIR/rules"
 	local updater="$MIHOMO_RULES_UPDATER"
+	if [ ! -f "$updater" ] && [ -f "$ASSET_DIR/rules/proxy-install-mihomo-update-rules" ]; then
+		updater="$ASSET_DIR/rules/proxy-install-mihomo-update-rules"
+		say "未找到已安装的规则更新器，改用源码包自带更新器：$updater"
+	fi
 	[ -f "$cfg" ] || die "未找到 $cfg，请先运行 mihomo 安装"
 	[ -f "$old_tpl" ] || die "未找到已安装的旧模板 $old_tpl，无法识别受管策略组；请勿手工删除该文件"
 	[ -f "$new_tpl" ] || die "新配置模板缺失：$new_tpl"
 	[ -f "$filter" ] || die "模板合并规则缺失：$filter"
 	[ -x "$MIHOMO_BIN" ] || die "未找到 mihomo 可执行文件"
-	[ -x "$updater" ] || die "未找到 $updater；请先运行 mihomo 安装"
+	[ -f "$updater" ] || die "未找到 $updater；请先运行 mihomo 安装"
 	command -v awk >/dev/null 2>&1 || die "未找到 awk"
 	prepare_workdir
 	local was_running=0 was_enabled=0 local_mode=0 need_rules=0 geo_prefix tmp
@@ -3555,7 +3564,7 @@ do_mihomo_template_update() {
 		*) geo_prefix="${geo_prefix}/" ;;
 	esac
 	local desired="$WORK_DIR/template-desired.tsv"
-	"$updater" manifest "$new_tpl" "$geo_prefix" > "$desired" || die "无法从新模板生成规则清单"
+	sh "$updater" manifest "$new_tpl" "$geo_prefix" > "$desired" || die "无法从新模板生成规则清单"
 	[ -s "$desired" ] || die "新模板规则清单为空"
 	awk -F "$(printf '\t')" '
 		NF != 5 || $1 == "" || $1 ~ /[^A-Za-z0-9_.-]/ || $5 == "" || $5 ~ /[\/.]/ { bad = 1 }
@@ -3585,7 +3594,7 @@ do_mihomo_template_update() {
 		[ -s "$union" ] || die "模板规则并集清单为空"
 		say "新模板需要未缓存规则集：先下载并验证规则缓存（旧配置暂不替换）..."
 		install_file "$union" "$manifest" 0600
-		if ! "$updater" > "$WORK_DIR/template-rules-update.log" 2>&1; then
+		if ! sh "$updater" > "$WORK_DIR/template-rules-update.log" 2>&1; then
 			tail -n 8 "$WORK_DIR/template-rules-update.log" >&2 || true
 			die "新模板规则下载/校验失败；已恢复旧模板、旧清单和配置"
 		fi
