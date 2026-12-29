@@ -150,7 +150,7 @@ grep -q '^# proxy-install' assets/debian/proxy-install-backup.cron || fail "Debi
 # and the mutually exclusive relationship with sing-box.
 [ -s assets/honk/config.dae ] || fail "honk config template missing"
 grep -q "__SUBSCRIPTION_URL__" assets/honk/config.dae || fail "honk subscription placeholder missing"
-grep -q "__INTRANET_SUBSCRIPTION_URL__" assets/honk/config.dae || fail "honk intranet subscription placeholder missing"
+if grep -q '__INTRANET_SUBSCRIPTION_URL__' assets/honk/config.dae; then fail "honk template must not include the removed optional intranet subscription"; fi
 if grep -RIl 'sub\.ddyb\.cc' --exclude='*.png' --exclude='*.ico' --exclude='*.ttf' --exclude='*.woff*' --exclude-dir=.git . >/dev/null 2>&1; then
 	fail "private subscription URL must not be committed"
 fi

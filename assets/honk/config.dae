@@ -6,7 +6,6 @@ subscription {
         cache: true
         route: direct
     }
-    '内网': '__INTRANET_SUBSCRIPTION_URL__'
 }
 
 

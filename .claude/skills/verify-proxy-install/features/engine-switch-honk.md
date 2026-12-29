@@ -19,7 +19,7 @@ is running.
 - Main menu: `sh install.sh` → `2` honk (install/update, switch to honk, status) or `3` switch engine.
 - sing-box menu: `9` switch to sing-box.
 - Non-interactive: `sh install.sh honk`, `sh install.sh switch-honk` (`use-honk`), `sh install.sh switch-singbox` (`use-singbox`).
-- Environment: `PROXY_INSTALL_SUBSCRIPTION_URL`, `PROXY_INSTALL_HONK_INTRANET_SUBSCRIPTION_URL`, `PROXY_INSTALL_HONK_LAN_IFACE`, `PROXY_INSTALL_HONK_REPLACE_CONFIG=1`.
+- Environment: `PROXY_INSTALL_SUBSCRIPTION_URL`, `PROXY_INSTALL_HONK_LAN_IFACE`, `PROXY_INSTALL_HONK_REPLACE_CONFIG=1`.
 
 ## Driving it with verify.sh
 

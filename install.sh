@@ -149,11 +149,10 @@ proxy-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键�
   PROXY_INSTALL_API_SECRET=<值>    全新配置的 API secret（任意非空值；也可交互输入）
   PROXY_INSTALL_SUBSCRIPTION_URL=<URL>
                                 Debian/Ubuntu 全新安装必填订阅地址；honk 首次安装的主订阅地址
-  PROXY_INSTALL_HONK_INTRANET_SUBSCRIPTION_URL=<URL>
-                                honk 首次安装的可选“内网”订阅地址（设为空字符串=不写入）
   PROXY_INSTALL_SUB_TAG=<标签>  添加/删除订阅时非交互指定 provider 标签
   PROXY_INSTALL_HONK_LAN_IFACE=<接口名>
-                                honk 的 LAN 接口（默认自动探测；设为 none 表示仅本机出站）
+                                honk 的 LAN 接口（默认自动探测；多个用英文逗号分隔，
+                                如 br-lan,eth1；设为 none 表示仅本机出站）
   PROXY_INSTALL_HONK_REPLACE_CONFIG=1
                                 honk 已存在 /etc/honk/config.dae 时，备份后用标准模板重建
   SINGBOX_VERSION=<版本>        等同 --version
@@ -2258,36 +2257,6 @@ prompt_for_honk_subscription() {
 	die "未输入有效的订阅 URL，honk 安装已中止"
 }
 
-prompt_for_honk_intranet_subscription() {
-	# prompt_for_honk_intranet_subscription <output-file>
-	# Optional second subscription ("内网"). Writes an empty file to omit it.
-	local outfile="$1" url=""
-	url="${PROXY_INSTALL_HONK_INTRANET_SUBSCRIPTION_URL:-}"
-	if [ -n "$url" ]; then
-		honk_subscription_url_ok "$url" || die "PROXY_INSTALL_HONK_INTRANET_SUBSCRIPTION_URL 格式无效（需要 http:// 或 https://，且不含空白或单引号）"
-		printf '%s\n' "$url" > "$outfile" || die "写入内网订阅地址临时文件失败"
-		chmod 0600 "$outfile" 2>/dev/null || true
-		return 0
-	fi
-	if [ -n "${PROXY_INSTALL_HONK_INTRANET_SUBSCRIPTION_URL+x}" ]; then
-		# Explicitly set to empty string: omit the optional intranet subscription.
-		: > "$outfile"
-		return 0
-	fi
-	if [ -r /dev/tty ] && [ -w /dev/tty ]; then
-		printf '\n[proxy-install] 可选：内网订阅 URL（配置中的“内网”订阅，直接回车跳过）\n' > /dev/tty
-		printf '内网订阅 URL [可留空]: ' > /dev/tty
-		url=""
-		IFS= read -r url < /dev/tty || url=""
-		if [ -n "$url" ] && ! honk_subscription_url_ok "$url"; then
-			warn "内网订阅 URL 格式无效，已跳过（可稍后手动编辑 $HONK_CONFIG）"
-			url=""
-		fi
-	fi
-	printf '%s\n' "$url" > "$outfile" || die "写入内网订阅地址临时文件失败"
-	chmod 0600 "$outfile" 2>/dev/null || true
-}
-
 detect_honk_lan_iface() {
 	local iface=""
 	if [ -n "${PROXY_INSTALL_HONK_LAN_IFACE+x}" ]; then
@@ -2316,9 +2285,25 @@ detect_honk_lan_iface() {
 		if [ -r /dev/tty ] && [ -w /dev/tty ]; then
 			printf '\n[proxy-install] 未能自动识别 honk 的 LAN 接口。当前接口：\n' > /dev/tty
 			ip -o link show 2>/dev/null | awk -F': ' '{ sub(/@.*/, "", $2); if ($2 != "lo") print "  " $2 }' > /dev/tty 2>/dev/null || true
-			printf 'LAN 接口名（直接回车=仅本机出站模式，不拦截 LAN 转发流量）: ' > /dev/tty
-			iface=""
-			IFS= read -r iface < /dev/tty || iface=""
+			while :; do
+				printf '请输入 LAN 接口名（格式：如 br-lan 或 eth0；多个用英文逗号分隔，如 br-lan,eth1；直接回车=仅本机出站）: ' > /dev/tty
+				iface=""
+				if ! IFS= read -r iface < /dev/tty; then
+					printf '\n' > /dev/tty
+					iface=""
+					break
+				fi
+				iface=$(printf '%s' "$iface" | tr -d '[:space:]')
+				case "$iface" in
+					""|none|direct)
+						iface=""
+						break ;;
+				esac
+				if printf '%s' "$iface" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.:@-]*(,[A-Za-z0-9_][A-Za-z0-9_.:@-]*)*$'; then
+					break
+				fi
+				warn "LAN 接口格式无效：请输入单个接口名（如 br-lan），或多个用英文逗号分隔（如 br-lan,eth1）；不能包含空格或其它符号"
+			done
 		else
 			warn "未能自动识别 LAN 接口；honk 将采用仅本机出站模式（不拦截 LAN 转发）。可在 /etc/honk/config.dae 填写 lan_interface"
 			iface=""
@@ -2331,7 +2316,7 @@ detect_honk_lan_iface() {
 }
 
 prepare_honk_config() {
-	local data_dir sub_url="" intranet_url="" lan_iface geo_prefix tmp line scope
+	local data_dir sub_url="" lan_iface geo_prefix tmp line old_ifs item
 	if [ "$PLATFORM" = "openwrt" ]; then data_dir="/etc/honk"; else data_dir="/var/lib/honk"; fi
 	if [ -f "$HONK_CONFIG" ]; then
 		if [ "${PROXY_INSTALL_HONK_REPLACE_CONFIG:-0}" = "1" ]; then
@@ -2346,18 +2331,23 @@ prepare_honk_config() {
 	sub_url=$(cat "$WORK_DIR/honk-subscription-url" 2>/dev/null || true)
 	rm -f "$WORK_DIR/honk-subscription-url"
 	[ -n "$sub_url" ] || die "未获取到有效的订阅 URL"
-	prompt_for_honk_intranet_subscription "$WORK_DIR/honk-intranet-subscription-url"
-	intranet_url=$(cat "$WORK_DIR/honk-intranet-subscription-url" 2>/dev/null || true)
-	rm -f "$WORK_DIR/honk-intranet-subscription-url"
 	lan_iface=$(detect_honk_lan_iface)
-	if [ -n "$lan_iface" ] && [ ! -d "/sys/class/net/$lan_iface" ]; then
-		warn "指定的 LAN 接口 $lan_iface 当前不存在；请安装后检查 $HONK_CONFIG 的 lan_interface"
+	if [ -n "$lan_iface" ]; then
+		old_ifs="$IFS"
+		IFS=","
+		for item in $lan_iface; do
+			[ -n "$item" ] || continue
+			if [ ! -d "/sys/class/net/$item" ]; then
+				warn "指定的 LAN 接口 $item 当前不存在；请安装后检查 $HONK_CONFIG 的 lan_interface"
+			fi
+		done
+		IFS="$old_ifs"
 	fi
 	geo_prefix="${PROXY_PREFIX:-https://gh-proxy.com/}"
 	mkdir -p "$HONK_DIR" "$data_dir" || die "无法创建 honk 目录"
 	chmod 0700 "$HONK_DIR" "$data_dir" 2>/dev/null || true
 	tmp="${HONK_CONFIG}.proxy-install.$$"
-	awk -v suburl="$sub_url" -v intranet="$intranet_url" -v lan="$lan_iface" -v data="$data_dir" -v geo="$geo_prefix" -v port="$HONK_API_PORT" '
+	awk -v suburl="$sub_url" -v lan="$lan_iface" -v data="$data_dir" -v geo="$geo_prefix" -v port="$HONK_API_PORT" '
 		function repl(s, key, val,   out, i) {
 			out = ""
 			while ((i = index(s, key)) > 0) {
@@ -2375,11 +2365,6 @@ prepare_honk_config() {
 				}
 				next
 			}
-			if (index($0, "__INTRANET_SUBSCRIPTION_URL__") > 0) {
-				if (intranet == "") next
-				print repl($0, "__INTRANET_SUBSCRIPTION_URL__", intranet)
-				next
-			}
 			line = $0
 			line = repl(line, "__SUBSCRIPTION_URL__", suburl)
 			line = repl(line, "__DATA_DIR__", data)
@@ -2394,11 +2379,10 @@ prepare_honk_config() {
 	fi
 	chmod 0600 "$tmp" || { rm -f "$tmp"; die "设置 honk 配置权限失败"; }
 	mv -f "$tmp" "$HONK_CONFIG" || { rm -f "$tmp"; die "写入 honk 配置失败"; }
-	if [ -n "$intranet_url" ]; then scope="sub 与 内网"; else scope="仅 sub"; fi
 	if [ -n "$lan_iface" ]; then
-		say "已生成 honk 标准配置：$HONK_CONFIG（LAN 接口：$lan_iface；订阅：$scope；URL 不写入脚本日志）"
+		say "已生成 honk 标准配置：$HONK_CONFIG（LAN 接口：$lan_iface；订阅：sub；URL 不写入脚本日志）"
 	else
-		say "已生成 honk 标准配置：$HONK_CONFIG（未设置 LAN 接口，仅本机出站；订阅：$scope；URL 不写入脚本日志）"
+		say "已生成 honk 标准配置：$HONK_CONFIG（未设置 LAN 接口，仅本机出站；订阅：sub；URL 不写入脚本日志）"
 	fi
 }
 

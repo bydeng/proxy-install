@@ -124,9 +124,8 @@ sh install.sh switch-singbox  # 切换为 sing-box
 | `PROXY_INSTALL_CONFIG` | 等同 `--config`，导入私有配置包（目录或 tar.gz） |
 | `PROXY_INSTALL_API_SECRET` | 全新配置的 API secret（任意非空值） |
 | `PROXY_INSTALL_SUBSCRIPTION_URL` | Debian/Ubuntu 全新安装或 honk 首次安装的订阅地址 |
-| `PROXY_INSTALL_HONK_INTRANET_SUBSCRIPTION_URL` | honk 可选“内网”订阅（设为空字符串表示不写入） |
 | `PROXY_INSTALL_SUB_TAG` | 添加/删除订阅时指定 provider 标签 |
-| `PROXY_INSTALL_HONK_LAN_IFACE` | honk LAN 接口（`none` 表示仅本机出站） |
+| `PROXY_INSTALL_HONK_LAN_IFACE` | honk LAN 接口；多个用英文逗号分隔（如 `br-lan,eth1`），`none` 表示仅本机出站 |
 | `PROXY_INSTALL_HONK_REPLACE_CONFIG=1` | honk 已有配置时备份后用标准模板重建 |
 | `PROXY_INSTALL_GITHUB_PROXY` | 临时覆盖 GitHub 加速代理（空字符串=禁用） |
 | `PROXY_INSTALL_MIRROR` | 覆盖 GitHub 镜像前缀（空字符串=禁用镜像回退） |
@@ -179,7 +178,7 @@ sing-box（TUN）与 honk（eBPF）都会接管系统转发、DNS 和路由/内�
 ### honk（实验性）
 
 - 安装：`sh install.sh honk` 或 honk 菜单第 1 项；OpenWrt/ImmortalWrt 25.12+ 或 Debian/Ubuntu（内核 ≥ 6.12）。
-- 首次安装会提示输入主订阅 URL（可选“内网”订阅），生成 `/etc/honk/config.dae`（权限 0600），并清除 doona 管理员状态（首次打开面板需重新创建管理员）。
+- 首次安装会提示输入主订阅 URL（`sub`），生成 `/etc/honk/config.dae`（权限 0600），并清除 doona 管理员状态（首次打开面板需重新创建管理员）。
 - doona 面板：`http://<LAN IP>:9527/ui/`；OpenWrt 可在 LuCI → 服务 → daehonk 管理。
 - 重复安装保留现有 `config.dae`；设置 `PROXY_INSTALL_HONK_REPLACE_CONFIG=1` 才会按标准模板重建。
 - Steam 下载 CDN 默认直连并使用国内 DNS 解析，商店/社区等仍走代理。
