@@ -12,13 +12,13 @@ already-loaded script.
 - `update-validate` rejects empty, non-installer, truncated, or syntax-broken downloads before touching installed files.
 - `update-install` snapshots both `/usr/libexec/proxy-install/install.sh` and `pi`, installs the new copy with mode `0755`, and rewrites the `pi` wrapper.
 - `update-noop` reports already-latest without rewriting when the installed copy matches the download and `pi` already points at it.
-- `update-menu` exposes the same action as main menu `5` and CLI alias `self-update`.
+- `update-menu` exposes the same action as main menu `5`, CLI alias `self-update`, and `pi update`.
 
 ## How to get to it (user POV)
 
 - `sh install.sh update-script` (or `PROXY_INSTALL_MODE=update-script`), alias `sh install.sh self-update`.
 - `pi update-script` from the installed launcher.
-- Interactive main menu `sh install.sh` → `5` 更新脚本.
+- Interactive main menu `sh install.sh` → `5` 更新脚本; shortcut `pi update`.
 - Env: `PROXY_INSTALL_REPO`, `PROXY_INSTALL_BRANCH`, `PROXY_INSTALL_GITHUB_PROXY`, `PROXY_INSTALL_MIRROR` choose source/accelerator.
 
 ## Driving it with verify.sh

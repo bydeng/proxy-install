@@ -178,6 +178,15 @@ proxy-install - 通用 OpenWrt 24.10 / 25.x / Debian / Ubuntu sing-box (reF1nd) 
   sh install.sh stop-singbox    停止 sing-box（同样支持 stop-honk / stop-mihomo）
   sh install.sh status-singbox  查看 sing-box 状态与面板地址（同样支持 status-honk / status-mihomo）
   sh install.sh mihomo-ui       切换 mihomo 面板（metacubexd / yacd / zashboard）
+  sh install.sh update-config   按当前内核更新配置模板（等价 pi -c）
+  sh install.sh update-subscription
+                                按当前内核更新订阅 URL（等价 pi -s）
+
+快捷命令 pi:
+  pi                            打开两级交互菜单
+  pi update                     更新脚本（等价 update-script）
+  pi -c                         更新当前内核的配置模板
+  pi -s                         更新当前内核的订阅 URL
 
 选项:
   --mode <模式>                 同一作用（可与 install.sh 后直接跟模式）
@@ -300,7 +309,7 @@ fetch_with_mirror() {
 parse_args() {
 	while [ $# -gt 0 ]; do
 		case "$1" in
-			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy|sub-add|sub-del|add-sub|del-sub|template-update|update-template|honk|switch-honk|use-honk|switch-singbox|use-singbox|mihomo|switch-mihomo|use-mihomo|mihomo-rules|update-mihomo-rules|mihomo-template-update|update-mihomo-template|mihomo-sub-add|add-mihomo-sub|mihomo-sub-del|del-mihomo-sub|mihomo-ui|mihomo-panel|update-script|self-update|restart-singbox|stop-singbox|status-singbox|restart-honk|stop-honk|status-honk|restart-mihomo|stop-mihomo|status-mihomo)
+			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy|sub-add|sub-del|add-sub|del-sub|template-update|update-template|honk|switch-honk|use-honk|switch-singbox|use-singbox|mihomo|switch-mihomo|use-mihomo|mihomo-rules|update-mihomo-rules|mihomo-template-update|update-mihomo-template|mihomo-sub-add|add-mihomo-sub|mihomo-sub-del|del-mihomo-sub|mihomo-ui|mihomo-panel|update-script|self-update|update-config|update-subscription|restart-singbox|stop-singbox|status-singbox|restart-honk|stop-honk|status-honk|restart-mihomo|stop-mihomo|status-mihomo)
 				[ -z "$MODE" ] || die "模式重复指定"
 				MODE="$1"; shift ;;
 			--mode)
@@ -341,8 +350,8 @@ parse_args() {
 	if [ "$MODE" = "del-mihomo-sub" ]; then MODE="mihomo-sub-del"; fi
 	if [ "$MODE" = "mihomo-panel" ]; then MODE="mihomo-ui"; fi
 	case "$MODE" in
-		""|full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update|honk|switch-honk|switch-singbox|mihomo|switch-mihomo|mihomo-rules|mihomo-template-update|mihomo-sub-add|mihomo-sub-del|mihomo-ui|update-script|restart-singbox|stop-singbox|status-singbox|restart-honk|stop-honk|status-honk|restart-mihomo|stop-mihomo|status-mihomo) ;;
-		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules、proxy、sub-add、sub-del、template-update、honk、switch-honk、switch-singbox、mihomo、switch-mihomo、mihomo-rules、mihomo-template-update、mihomo-sub-add、mihomo-sub-del、mihomo-ui、update-script、restart/stop/status-singbox、restart/stop/status-honk、restart/stop/status-mihomo）" ;;
+		""|full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update|honk|switch-honk|switch-singbox|mihomo|switch-mihomo|mihomo-rules|mihomo-template-update|mihomo-sub-add|mihomo-sub-del|mihomo-ui|update-script|update-config|update-subscription|restart-singbox|stop-singbox|status-singbox|restart-honk|stop-honk|status-honk|restart-mihomo|stop-mihomo|status-mihomo) ;;
+		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules、proxy、sub-add、sub-del、template-update、honk、switch-honk、switch-singbox、mihomo、switch-mihomo、mihomo-rules、mihomo-template-update、mihomo-sub-add、mihomo-sub-del、mihomo-ui、update-script、update-config、update-subscription、restart/stop/status-singbox、restart/stop/status-honk、restart/stop/status-mihomo）" ;;
 	esac
 	SINGBOX_VERSION="${SINGBOX_VERSION#v}"
 }
@@ -464,29 +473,69 @@ explain_engine_conflict() {
 	warn "本脚本始终只保留一个引擎处于启用/运行状态；被停用引擎的配置原样保留，可随时切换回来。"
 }
 
+engine_status_colored() {
+	local label
+	label=$(engine_status_label "$1")
+	case "$label" in
+		运行中) printf '\033[1;32m%s\033[0m' "$label" ;;
+		未安装) printf '\033[2m%s\033[0m' "$label" ;;
+		已启用*）) printf '\033[1;33m%s\033[0m' "$label" ;;
+		*) printf '\033[2m%s\033[0m' "$label" ;;
+	esac
+}
+
+menu_rule() {
+	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
+}
+
+menu_title() {
+	local title="$1" sub="${2:-}"
+	printf '\n\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
+	printf ' \033[1;37m%s\033[0m' "$title"
+	[ -n "$sub" ] && printf '  \033[2m%s\033[0m' "$sub"
+	printf '\n'
+	menu_rule
+}
+
+menu_section() {
+	printf ' \033[1;36m▸ %s\033[0m\n' "$1"
+}
+
+menu_item() {
+	printf '  \033[1;32m%2s\033[0m  \033[1;37m%s\033[0m' "$1" "$2"
+	[ -n "${3:-}" ] && printf '  \033[2m%s\033[0m' "$3"
+	printf '\n'
+}
+
+menu_engine_item() {
+	local st
+	st=$(engine_status_colored "$2")
+	printf '  \033[1;32m%2s\033[0m  \033[1;37m%-9s\033[0m %s  \033[2m%s\033[0m\n' "$1" "$3" "$st" "$4"
+}
+
+menu_prompt() {
+	printf '\n  \033[1;36m请选择\033[0m \033[2m[%s]\033[0m: ' "$1"
+}
+
 choose_main_menu() {
 	if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
 		die "非交互环境请指定模式，例如：sh install.sh full（sing-box）或 sh install.sh honk（honk）"
 	fi
-	printf '\n'
-	printf '\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
-	printf '  \033[1;37mproxy-install\033[0m  ·  选择代理内核\n'
-	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
+	menu_title "proxy-install · 代理管理" "两级菜单 · 选择内核或通用操作"
 	menu_context_line
-	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
-	printf '   \033[1;32m1\033[0m  sing-box   \033[2m%s\033[0m\n' "$(engine_status_label singbox)"
-	printf '      \033[2mTUN 透明代理 · 28 策略组 · Yacd / LuCI · 规则集缓存\033[0m\n'
-	printf '   \033[1;32m2\033[0m  honk       \033[2m%s\033[0m\n' "$(engine_status_label honk)"
-	printf '      \033[2meBPF 透明代理（实验性）· 标准配置 · doona 面板 :%s\033[0m\n' "$HONK_API_PORT"
-	printf '   \033[1;32m3\033[0m  mihomo     \033[2m%s\033[0m\n' "$(engine_status_label mihomo)"
-	printf '      \033[2mTUN 透明代理 · Clash 面板可选 · API :%s\033[0m\n' "$MIHOMO_API_PORT"
-	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
-	printf '   \033[1;32m4\033[0m  切换代理内核（sing-box / honk / mihomo）\n'
-	printf '   \033[1;32m5\033[0m  更新脚本            下载最新 install.sh 并更新已安装脚本与 pi\n'
-	printf '   \033[1;32m0\033[0m  退出（也可输入 q）\n'
-	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
-	printf '  \033[1;33m提示：sing-box / honk / mihomo 互斥，同一时间只能运行一个；切换会自动停止并禁用其他内核。\033[0m\n'
-	printf '\n  请选择 [0-5]: '
+	menu_rule
+	menu_section "代理内核管理"
+	menu_engine_item 1 singbox "sing-box" "TUN 透明代理 · 28 策略组 · Yacd / LuCI"
+	menu_engine_item 2 honk "honk" "eBPF 透明代理（实验性）· doona :${HONK_API_PORT}"
+	menu_engine_item 3 mihomo "mihomo" "TUN 透明代理 · Clash 面板 · API :${MIHOMO_API_PORT}"
+	menu_section "通用操作"
+	menu_item 4 "切换代理内核" "sing-box / honk / mihomo（自动停用其他内核）"
+	menu_item 5 "更新脚本" "下载最新 install.sh 并刷新 pi"
+	menu_item 6 "GitHub 加速代理" "当前：${PROXY_PREFIX:-未选择（默认下载）}"
+	menu_item 0 "退出" "也可输入 q"
+	menu_rule
+	printf '  \033[1;33m提示：三个内核互斥，同一时间只运行一个。\033[0m\n'
+	menu_prompt "0-6"
 	if ! read_choice; then printf '\n'; exit 0; fi
 	case "$CHOICE" in
 		1) choose_singbox_menu ;;
@@ -494,100 +543,89 @@ choose_main_menu() {
 		3) choose_mihomo_menu ;;
 		4) interactive_switch_engine ;;
 		5) MODE=update-script; return 0 ;;
+		6) manage_proxy; return 0 ;;
 		0|q) exit 0 ;;
-		"") warn "请输入选项（0-5，或 q 退出）" ;;
-		*) warn "无效选择：$CHOICE（请输入 0-5，或 q 退出）" ;;
+		"") warn "请输入 0-6，或 q 退出" ;;
+		*) warn "无效选择：$CHOICE（请输入 0-6，或 q 退出）" ;;
 	esac
 }
 
 choose_singbox_menu() {
 	while :; do
-		printf '\n'
-		printf '\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
-		printf '  \033[1;37msing-box\033[0m  ·  sing-box 管理菜单  \033[2m(%s)\033[0m\n' "$(engine_status_label singbox)"
-		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
-		printf '  \033[1;36m安装与更新\033[0m\n'
-		printf '   \033[1;32m1\033[0m  全量安装 / 更新       sing-box · 配置 · 服务 · 面板\n'
-		printf '   \033[1;32m2\033[0m  恢复 Yacd 图标       仅图标，不动配置与进程\n'
-		printf '   \033[1;32m3\033[0m  更新 Yacd 面板       上游最新构建 + 自动恢复图标\n'
-		printf '  \033[1;36m维护与设置\033[0m\n'
-		printf '   \033[1;32m4\033[0m  手动更新规则集       /tmp 校验后原子替换，不设定时\n'
-		printf '   \033[1;32m5\033[0m  添加代理             GitHub 下载加速（ddyb / ghp / 自定义）\n'
-		printf '  \033[1;36m订阅管理\033[0m\n'
-		printf '   \033[1;32m6\033[0m  添加订阅             新增 provider 并加入现有策略组\n'
-		printf '   \033[1;32m7\033[0m  删除订阅             移除 provider，至少保留一个\n'
-		printf '  \033[1;36m配置管理\033[0m\n'
-		printf '   \033[1;32m8\033[0m  更新配置模板        同步新模板的策略组/规则，保留订阅与密钥\n'
-		printf '  \033[1;36m内核切换\033[0m\n'
-		printf '   \033[1;32m9\033[0m  切换为 sing-box      停止并禁用 honk，启用并启动 sing-box\n'
-		printf '  \033[1;36m服务控制\033[0m\n'
-		printf '   \033[1;32m10\033[0m 重启 sing-box\n'
-		printf '   \033[1;32m11\033[0m 停止 sing-box\n'
-		printf '   \033[1;32m12\033[0m 查看状态与面板地址\n'
-		printf '   \033[1;32m0\033[0m  返回主菜单（也可输入 q）\n'
-		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
-		if [ -n "$PROXY_PREFIX" ]; then
-			printf '  GitHub 加速代理：\033[1;32m%s\033[0m\n' "$PROXY_PREFIX"
-		else
-			printf '  GitHub 加速代理：\033[2m未选择（默认下载）\033[0m\n'
-		fi
-		printf '\n  请选择 [0-12]: '
+		menu_title "sing-box · 管理菜单" "$(engine_status_label singbox)"
+		menu_section "安装与更新"
+		menu_item 1 "全量安装 / 更新" "二进制 · 配置 · 服务 · 面板"
+		menu_item 2 "恢复 Yacd 图标" "仅图标，不动配置与进程"
+		menu_item 3 "更新 Yacd 面板" "上游最新构建 + 自动恢复图标"
+		menu_section "规则与配置"
+		menu_item 4 "手动更新规则集" "/tmp 校验后原子替换，不设定时任务"
+		menu_item 5 "更新配置模板" "同步新模板策略组/规则，保留订阅与密钥"
+		menu_section "订阅管理"
+		menu_item 6 "添加订阅" "新增 provider 并加入现有策略组"
+		menu_item 7 "删除订阅" "移除 provider，至少保留一个"
+		menu_section "服务控制"
+		menu_item 8 "重启 sing-box"
+		menu_item 9 "停止 sing-box"
+		menu_item 10 "查看状态与面板地址"
+		menu_section "内核切换"
+		menu_item 11 "切换为 sing-box" "停止并禁用其他内核"
+		menu_item 0 "返回主菜单" "也可输入 q"
+		menu_rule
+		menu_prompt "0-11"
 		if ! read_choice; then printf '\n'; return 0; fi
 		case "$CHOICE" in
 			1) MODE=full; return 0 ;;
 			2) MODE=yacd; return 0 ;;
 			3) MODE=yacd-update; return 0 ;;
 			4) MODE=rules; return 0 ;;
-			5) manage_proxy; continue ;;
+			5) MODE=template-update; return 0 ;;
 			6) MODE=sub-add; return 0 ;;
 			7) MODE=sub-del; return 0 ;;
-			8) MODE=template-update; return 0 ;;
-			9)
+			8) MODE=restart-singbox; return 0 ;;
+			9) MODE=stop-singbox; return 0 ;;
+			10) show_singbox_status; pause_enter; continue ;;
+			11)
 				if singbox_installed; then
 					MODE=switch-singbox; return 0
 				else
 					warn "尚未安装 sing-box；请先选择 1 全量安装"
 				fi ;;
-			10) MODE=restart-singbox; return 0 ;;
-			11) MODE=stop-singbox; return 0 ;;
-			12) show_singbox_status; pause_enter; continue ;;
 			0|q) return 0 ;;
-			"") warn "请输入选项（0-12，或 q 返回主菜单）" ;;
-			*) warn "无效选择：$CHOICE（请输入 0-12，或 q 返回主菜单）" ;;
+			"") warn "请输入 0-11，或 q 返回主菜单" ;;
+			*) warn "无效选择：$CHOICE（请输入 0-11，或 q 返回主菜单）" ;;
 		esac
 	done
 }
 
 choose_honk_menu() {
 	while :; do
-		printf '\n'
-		printf '\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
-		printf '  \033[1;37mhonk\033[0m  ·  honk 管理菜单  \033[2m(%s)\033[0m\n' "$(engine_status_label honk)"
-		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
-		printf '   \033[1;32m1\033[0m  安装 / 更新 honk    标准配置 · 依赖 · 服务 · doona 面板 :%s\n' "$HONK_API_PORT"
-		printf '   \033[1;32m2\033[0m  切换为 honk          停止并禁用 sing-box，启用并启动 honk\n'
-		printf '   \033[1;32m3\033[0m  查看状态与面板地址\n'
-		printf '   \033[1;32m4\033[0m  重启 honk\n'
-		printf '   \033[1;32m5\033[0m  停止 honk\n'
-		printf '   \033[1;32m0\033[0m  返回主菜单（也可输入 q）\n'
-		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
-		printf '  \033[1;33m注意：honk 与 sing-box 互斥，不能同时运行；honk 目前为实验性引擎。\033[0m\n'
+		menu_title "honk · 管理菜单" "$(engine_status_label honk)"
+		menu_section "安装与服务"
+		menu_item 1 "安装 / 更新 honk" "标准配置 · 依赖 · 服务 · doona :${HONK_API_PORT}"
+		menu_item 2 "重启 honk"
+		menu_item 3 "停止 honk"
+		menu_item 4 "查看状态与面板地址"
+		menu_section "内核切换"
+		menu_item 5 "切换为 honk" "停止并禁用其他内核"
+		menu_item 0 "返回主菜单" "也可输入 q"
+		menu_rule
+		printf '  \033[1;33m注意：honk 与 sing-box / mihomo 互斥；honk 为实验性引擎。\033[0m\n'
 		printf '  \033[2mOpenWrt/ImmortalWrt 25.12+ 或 Debian/Ubuntu（systemd，内核 ≥ 6.12）\033[0m\n'
-		printf '\n  请选择 [0-5]: '
+		menu_prompt "0-5"
 		if ! read_choice; then printf '\n'; return 0; fi
 		case "$CHOICE" in
 			1) MODE=honk; return 0 ;;
-			2)
+			2) MODE=restart-honk; return 0 ;;
+			3) MODE=stop-honk; return 0 ;;
+			4) show_honk_status; pause_enter; continue ;;
+			5)
 				if honk_installed && [ -f "$HONK_CONFIG" ]; then
 					MODE=switch-honk; return 0
 				else
 					warn "尚未安装 honk（或缺少 $HONK_CONFIG）；请先选择 1 安装"
 				fi ;;
-			3) show_honk_status; pause_enter; continue ;;
-			4) MODE=restart-honk; return 0 ;;
-			5) MODE=stop-honk; return 0 ;;
 			0|q) return 0 ;;
-			"") warn "请输入选项（0-5，或 q 返回主菜单）" ;;
+			"") warn "请输入 0-5，或 q 返回主菜单" ;;
 			*) warn "无效选择：$CHOICE（请输入 0-5，或 q 返回主菜单）" ;;
 		esac
 	done
@@ -595,52 +633,46 @@ choose_honk_menu() {
 
 choose_mihomo_menu() {
 	while :; do
-		printf '\n'
-		printf '\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
-		printf '  \033[1;37mmihomo\033[0m  ·  mihomo 管理菜单  \033[2m(%s)\033[0m\n' "$(engine_status_label mihomo)"
-		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
-		printf '   \033[1;32m1\033[0m  安装 / 更新 mihomo  TUN · 订阅 · API 密码 · 面板 · 服务\n'
-		printf '   \033[1;32m2\033[0m  切换为 mihomo        停止并禁用其他内核，启用并启动 mihomo\n'
-		printf '   \033[1;32m3\033[0m  查看状态与面板地址\n'
-		printf '   \033[1;32m4\033[0m  手动更新规则集       更新本地规则缓存，校验后原子替换，不设定时\n'
-		printf '   \033[1;32m5\033[0m  更新配置模板         同步新模板策略组/规则，保留订阅与密码\n'
-		printf '   \033[1;32m6\033[0m  添加代理             GitHub 下载加速（ddyb / ghp / 自定义）\n'
-		printf '   \033[1;32m7\033[0m  添加订阅             新增 proxy-provider，策略组自动包含新节点\n'
-		printf '   \033[1;32m8\033[0m  删除订阅             移除 proxy-provider，至少保留一个\n'
-		printf '   \033[1;32m9\033[0m  切换面板             MetaCubeXD / Yacd / Zashboard 三选一\n'
-		printf '   \033[1;32m10\033[0m 重启 mihomo\n'
-		printf '   \033[1;32m11\033[0m 停止 mihomo\n'
-		printf '   \033[1;32m0\033[0m  返回主菜单（也可输入 q）\n'
-		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
-		printf '  \033[1;33m注意：mihomo 与 sing-box / honk 互斥，不能同时运行。\033[0m\n'
+		menu_title "mihomo · 管理菜单" "$(engine_status_label mihomo)"
+		menu_section "安装与维护"
+		menu_item 1 "安装 / 更新 mihomo" "TUN · 订阅 · API 密码 · 面板 · 服务"
+		menu_item 2 "手动更新规则集" "更新本地规则缓存，校验后原子替换"
+		menu_item 3 "更新配置模板" "同步新模板策略组/规则，保留订阅与密码"
+		menu_section "订阅管理"
+		menu_item 4 "添加订阅" "新增 proxy-provider，策略组自动包含新节点"
+		menu_item 5 "删除订阅" "移除 proxy-provider，至少保留一个"
+		menu_section "面板与服务"
+		menu_item 6 "切换面板" "MetaCubeXD / Yacd / Zashboard"
+		menu_item 7 "重启 mihomo"
+		menu_item 8 "停止 mihomo"
+		menu_item 9 "查看状态与面板地址"
+		menu_section "内核切换"
+		menu_item 10 "切换为 mihomo" "停止并禁用其他内核"
+		menu_item 0 "返回主菜单" "也可输入 q"
+		menu_rule
+		printf '  \033[1;33m注意：mihomo 与 sing-box / honk 互斥。\033[0m\n'
 		printf '  \033[2m面板可选：metacubexd / yacd / zashboard；API 端口 %s\033[0m\n' "$MIHOMO_API_PORT"
-		if [ -n "$PROXY_PREFIX" ]; then
-			printf '  GitHub 加速代理：\033[1;32m%s\033[0m\n' "$PROXY_PREFIX"
-		else
-			printf '  GitHub 加速代理：\033[2m未选择（默认下载）\033[0m\n'
-		fi
-		printf '\n  请选择 [0-11]: '
+		menu_prompt "0-10"
 		if ! read_choice; then printf '\n'; return 0; fi
 		case "$CHOICE" in
 			1) MODE=mihomo; return 0 ;;
-			2)
+			2) MODE=mihomo-rules; return 0 ;;
+			3) MODE=mihomo-template-update; return 0 ;;
+			4) MODE=mihomo-sub-add; return 0 ;;
+			5) MODE=mihomo-sub-del; return 0 ;;
+			6) MODE=mihomo-ui; return 0 ;;
+			7) MODE=restart-mihomo; return 0 ;;
+			8) MODE=stop-mihomo; return 0 ;;
+			9) show_mihomo_status; pause_enter; continue ;;
+			10)
 				if mihomo_installed && [ -f "$MIHOMO_CONFIG" ]; then
 					MODE=switch-mihomo; return 0
 				else
 					warn "尚未安装 mihomo（或缺少 $MIHOMO_CONFIG）；请先选择 1 安装"
 				fi ;;
-			3) show_mihomo_status; pause_enter; continue ;;
-			4) MODE=mihomo-rules; return 0 ;;
-			5) MODE=mihomo-template-update; return 0 ;;
-			6) manage_proxy; continue ;;
-			7) MODE=mihomo-sub-add; return 0 ;;
-			8) MODE=mihomo-sub-del; return 0 ;;
-			9) MODE=mihomo-ui; return 0 ;;
-			10) MODE=restart-mihomo; return 0 ;;
-			11) MODE=stop-mihomo; return 0 ;;
 			0|q) return 0 ;;
-			"") warn "请输入选项（0-11，或 q 返回主菜单）" ;;
-			*) warn "无效选择：$CHOICE（请输入 0-11，或 q 返回主菜单）" ;;
+			"") warn "请输入 0-10，或 q 返回主菜单" ;;
+			*) warn "无效选择：$CHOICE（请输入 0-10，或 q 返回主菜单）" ;;
 		esac
 	done
 }
@@ -1948,6 +1980,11 @@ install_pi_wrapper() {
 	{
 		printf '#!/bin/sh\n'
 		printf '# proxy-install interactive launcher: type pi to open the menu.\n'
+		printf 'case "${1:-}" in\n'
+		printf '  update) shift; exec sh '\''%s'\'' update-script "$@" ;;\n' "$PI_LAUNCHER_SCRIPT"
+		printf '  -c) shift; exec sh '\''%s'\'' update-config "$@" ;;\n' "$PI_LAUNCHER_SCRIPT"
+		printf '  -s) shift; exec sh '\''%s'\'' update-subscription "$@" ;;\n' "$PI_LAUNCHER_SCRIPT"
+		printf 'esac\n'
 		printf "exec sh '%s' \"\$@\"\n" "$PI_LAUNCHER_SCRIPT"
 	} > "$tmp" || { rm -f "$tmp"; die "写入 pi 快捷命令失败"; }
 	chmod 0755 "$tmp" || { rm -f "$tmp"; die "设置 pi 快捷命令权限失败"; }
@@ -4230,6 +4267,336 @@ do_mihomo_template_update() {
 	say "mihomo 配置模板更新完成；备份在 $BACKUP_DIR"
 }
 
+detect_active_engine() {
+	local running="" count=0 enabled_sb=0 enabled_hk=0 enabled_mh=0 inst_sb=0 inst_hk=0 inst_mh=0
+	if singbox_running; then running="singbox"; count=$((count + 1)); fi
+	if honk_running; then running="honk"; count=$((count + 1)); fi
+	if mihomo_running; then running="mihomo"; count=$((count + 1)); fi
+	if [ "$count" -eq 1 ]; then printf '%s' "$running"; return 0; fi
+	if [ "$count" -gt 1 ]; then return 1; fi
+	if singbox_enabled; then enabled_sb=1; fi
+	if honk_enabled; then enabled_hk=1; fi
+	if mihomo_enabled; then enabled_mh=1; fi
+	count=$((enabled_sb + enabled_hk + enabled_mh))
+	if [ "$count" -eq 1 ]; then
+		if [ "$enabled_sb" = 1 ]; then printf 'singbox'; fi
+		if [ "$enabled_hk" = 1 ]; then printf 'honk'; fi
+		if [ "$enabled_mh" = 1 ]; then printf 'mihomo'; fi
+		return 0
+	fi
+	if singbox_installed; then inst_sb=1; fi
+	if honk_installed; then inst_hk=1; fi
+	if mihomo_installed; then inst_mh=1; fi
+	count=$((inst_sb + inst_hk + inst_mh))
+	if [ "$count" -eq 1 ]; then
+		if [ "$inst_sb" = 1 ]; then printf 'singbox'; fi
+		if [ "$inst_hk" = 1 ]; then printf 'honk'; fi
+		if [ "$inst_mh" = 1 ]; then printf 'mihomo'; fi
+		return 0
+	fi
+	return 1
+}
+
+do_update_config() {
+	[ -z "$CONFIG_PACKAGE" ] || die "update-config 模式不接受 --config"
+	local eng
+	eng=$(detect_active_engine 2>/dev/null || true)
+	case "$eng" in
+		singbox) do_template_update ;;
+		mihomo) do_mihomo_template_update ;;
+		honk) die "honk 不支持更新配置模板" ;;
+		*) die "无法判断当前代理内核（未运行/未启用或存在多个）；请直接运行 template-update 或 mihomo-template-update" ;;
+	esac
+}
+
+build_update_subscription_candidate() {
+	# build_update_subscription_candidate <config> <tag> <url> <candidate>
+	local cfg="$1" tag="$2" url="$3" out="$4"
+	jq --arg tag "$tag" --arg url "$url" '
+		.providers = ((.providers // []) | map(if .tag == $tag then .url = $url else . end))
+	' "$cfg" > "$out" || die "生成更新订阅候选配置失败（jq）"
+}
+
+do_sub_update() {
+	[ -z "$CONFIG_PACKAGE" ] || die "update-subscription 模式不接受 --config"
+	[ -f "$SINGBOX_DIR/config.json" ] || die "未找到 $SINGBOX_DIR/config.json，请先运行 full 安装"
+	[ -x "$SB_BIN" ] || die "未找到 sing-box 可执行文件"
+	prepare_workdir
+	local cfg="$SINGBOX_DIR/config.json" count tag="" url="" choice list="$WORK_DIR/provider-tags.list" i p was_running=0 attempts=0
+	count=$(jq -r '(.providers // []) | length' "$cfg" 2>/dev/null || echo 0)
+	[ "$count" -gt 0 ] || die "当前没有订阅 provider；请先用 sub-add 添加订阅"
+	jq -r '.providers[]?.tag' "$cfg" > "$list" || die "读取订阅列表失败"
+	tag="${PROXY_INSTALL_SUB_TAG:-${SINGBOX_INSTALL_SUB_TAG:-}}"
+	if [ -n "$tag" ]; then
+		grep -Fxq "$tag" "$list" || die "未找到 tag 为 “$tag” 的订阅"
+	elif [ "$count" = 1 ]; then
+		tag=$(sed -n '1p' "$list")
+	else
+		if ! tty_available; then
+			die "更新订阅需要交互终端，或设置 PROXY_INSTALL_SUB_TAG 和 PROXY_INSTALL_SUBSCRIPTION_URL"
+		fi
+		i=0
+		printf '\n[proxy-install] 更新 sing-box 订阅：请选择要更新的 provider\n' > /dev/tty
+		while IFS= read -r p; do
+			i=$((i + 1))
+			printf '  %s) %s\n' "$i" "$p" > /dev/tty
+		done < "$list"
+		printf '  0) 取消\n  请选择 [0-%s]（q 取消）: ' "$i" > /dev/tty
+		if ! read_choice; then
+			printf '\n' > /dev/tty
+			say "已取消更新订阅"
+			return 0
+		fi
+		choice="$CHOICE"
+		case "$choice" in
+			0|q|"") say "已取消更新订阅"; return 0 ;;
+			*[!0-9]*) die "无效选择：$choice" ;;
+		esac
+		if [ "$choice" -lt 1 ] || [ "$choice" -gt "$i" ]; then die "无效选择：$choice"; fi
+		tag=$(sed -n "${choice}p" "$list")
+	fi
+	url="${PROXY_INSTALL_SUBSCRIPTION_URL:-${SINGBOX_INSTALL_SUBSCRIPTION_URL:-}}"
+	if [ -n "$url" ]; then
+		valid_subscription_url "$url" || die "PROXY_INSTALL_SUBSCRIPTION_URL 格式无效（需要 http:// 或 https://，且不含空白）"
+	else
+		if ! tty_available; then
+			die "非交互更新订阅需要设置 PROXY_INSTALL_SUBSCRIPTION_URL"
+		fi
+		attempts=0
+		while [ "$attempts" -lt 3 ]; do
+			attempts=$((attempts + 1))
+			printf '\n[proxy-install] 请输入订阅 “%s” 的新 URL（输入会显示以便核对）\n' "$tag" > /dev/tty
+			printf '订阅 URL: ' > /dev/tty
+			url=""
+			IFS= read -r url < /dev/tty || url=""
+			if valid_subscription_url "$url"; then break; fi
+			url=""
+			warn "订阅 URL 格式无效（需要 http:// 或 https://，且不含空白），请重试"
+		done
+		[ -n "$url" ] || die "未输入有效的订阅 URL，操作已取消"
+	fi
+	say "预检订阅地址：下载节点列表到临时目录并验证（终端输入会显示，脚本日志不记录 URL）"
+	if ! probe_subscription_url "$url"; then
+		rm -f "$WORK_DIR/subscription-probe.json"
+		die "订阅预检失败：地址超时、返回 HTTP 错误或没有有效节点列表；未修改配置"
+	fi
+	rm -f "$WORK_DIR/subscription-probe.json"
+	if command -v pidof >/dev/null 2>&1 && pidof sing-box >/dev/null 2>&1; then was_running=1; fi
+	init_backup
+	snapshot_path "$cfg" "config.json"
+	ROLLBACK_ARMED=1
+	say "备份原配置到 $BACKUP_DIR"
+	build_update_subscription_candidate "$cfg" "$tag" "$url" "$WORK_DIR/subscription-updated.json"
+	apply_subscription_candidate "$WORK_DIR/subscription-updated.json"
+	if [ "$was_running" = 1 ]; then
+		if ! reload_singbox_stable; then
+			recover_failed_subscription_change
+			die "更新订阅失败：热加载后 sing-box 未保持运行，已回滚到原配置"
+		fi
+		ROLLBACK_ARMED=0
+		say "sing-box 已热加载并保持运行"
+	else
+		ROLLBACK_ARMED=0
+		if [ "$PLATFORM" = "debian" ]; then
+			say "sing-box 当前未运行，配置已保存；请手动执行：systemctl start sing-box"
+		else
+			say "sing-box 当前未运行，配置已保存；请手动执行：$SB_INIT start"
+		fi
+	fi
+	say "订阅已更新：$tag（URL 输入时显示，不写入脚本日志）"
+}
+
+build_mihomo_update_provider_candidate() {
+	# build_mihomo_update_provider_candidate <config> <tag> <yaml-escaped-url> <candidate>
+	local cfg="$1" tag="$2" url_esc="$3" out="$4"
+	MIHOMO_CFG="$cfg" MIHOMO_TAG="$tag" MIHOMO_URL="$url_esc" awk '
+		function replace_inline(line, url,   p, pre, rest, q) {
+			if (!match(line, /url[ \t]*:[ \t]*/)) return line
+			pre = substr(line, 1, RSTART + RLENGTH - 1)
+			rest = substr(line, RSTART + RLENGTH)
+			if (substr(rest, 1, 1) == "\"") {
+				rest = substr(rest, 2)
+				q = index(rest, "\"")
+				if (q > 0) rest = substr(rest, q + 1)
+				else rest = ""
+			} else if (match(rest, /[,}]/)) {
+				rest = substr(rest, RSTART)
+			} else {
+				rest = ""
+			}
+			return pre "\"" url "\"" rest
+		}
+		BEGIN {
+			cfg = ENVIRON["MIHOMO_CFG"]
+			tag = ENVIRON["MIHOMO_TAG"]
+			url = ENVIRON["MIHOMO_URL"]
+			n = 0
+			while ((getline line < cfg) > 0) {
+				sub(/\r$/, "", line)
+				lines[++n] = line
+			}
+			close(cfg)
+			start = 0
+			end = n + 1
+			for (i = 1; i <= n; i++) {
+				if (lines[i] ~ /^[A-Za-z0-9_.-]+:/) {
+					k = lines[i]
+					sub(/:.*/, "", k)
+					if (k == "proxy-providers") {
+						start = i
+						for (j = i + 1; j <= n; j++) {
+							if (lines[j] ~ /^[A-Za-z0-9_.-]+:/) { end = j; break }
+						}
+						break
+					}
+				}
+			}
+			if (start == 0) { print "proxy-providers section not found" > "/dev/stderr"; exit 2 }
+			in_target = 0
+			replaced = 0
+			for (i = 1; i <= n; i++) {
+				line = lines[i]
+				if (i > start && i < end) {
+					if (line ~ /^  [A-Za-z0-9_.-]+[ \t]*:/) {
+						nm = line
+						sub(/^  /, "", nm)
+						sub(/[ \t]*:.*/, "", nm)
+						in_target = (nm == tag)
+						if (in_target && index(line, "{") > 0) {
+							newline = replace_inline(line, url)
+							if (newline != line) replaced = 1
+							print newline
+							in_target = 0
+							continue
+						}
+						print line
+						continue
+					}
+					if (in_target && line ~ /^    url[ \t]*:/) {
+						p = match(line, /^[ \t]*/)
+						print substr(line, 1, RLENGTH) "url: \"" url "\""
+						replaced = 1
+						continue
+					}
+				}
+				print line
+			}
+			if (!replaced) { print "provider url not found for " tag > "/dev/stderr"; exit 3 }
+		}
+	' > "$out"
+}
+
+do_mihomo_sub_update() {
+	[ -z "$CONFIG_PACKAGE" ] || die "update-subscription 模式不接受 --config"
+	mihomo_installed || die "尚未安装 mihomo（$MIHOMO_BIN 不存在）；请先运行：sh install.sh mihomo"
+	[ -f "$MIHOMO_CONFIG" ] || die "未找到 mihomo 配置 $MIHOMO_CONFIG；请先运行：sh install.sh mihomo"
+	[ -x "$MIHOMO_BIN" ] || die "未找到 mihomo 可执行文件"
+	prepare_workdir
+	local cfg="$MIHOMO_CONFIG" count tag="" url="" url_esc choice list="$WORK_DIR/mihomo-providers.list" i p
+	local was_running=0 was_enabled=0 attempts=0 candidate="$WORK_DIR/mihomo-subscription-updated.yaml"
+	mihomo_provider_list "$cfg" > "$list" || die "读取 mihomo 订阅列表失败"
+	count=$(awk 'END { print NR }' "$list")
+	[ "$count" -gt 0 ] || die "当前没有 proxy-provider；请先用 mihomo-sub-add 添加订阅"
+	tag="${PROXY_INSTALL_SUB_TAG:-${SINGBOX_INSTALL_SUB_TAG:-}}"
+	if [ -n "$tag" ]; then
+		grep -Fxq "$tag" "$list" || die "未找到名为 “$tag” 的订阅"
+	elif [ "$count" = 1 ]; then
+		tag=$(sed -n '1p' "$list")
+	else
+		if ! tty_available; then
+			die "更新订阅需要交互终端，或设置 PROXY_INSTALL_SUB_TAG 和 PROXY_INSTALL_SUBSCRIPTION_URL"
+		fi
+		i=0
+		printf '\n[proxy-install] 更新 mihomo 订阅：请选择要更新的 proxy-provider\n' > /dev/tty
+		while IFS= read -r p; do
+			i=$((i + 1))
+			printf '  %s) %s\n' "$i" "$p" > /dev/tty
+		done < "$list"
+		printf '  0) 取消\n  请选择 [0-%s]（q 取消）: ' "$i" > /dev/tty
+		if ! read_choice; then
+			printf '\n' > /dev/tty
+			say "已取消更新订阅"
+			return 0
+		fi
+		choice="$CHOICE"
+		case "$choice" in
+			0|q|"") say "已取消更新订阅"; return 0 ;;
+			*[!0-9]*) die "无效选择：$choice" ;;
+		esac
+		if [ "$choice" -lt 1 ] || [ "$choice" -gt "$i" ]; then die "无效选择：$choice"; fi
+		tag=$(sed -n "${choice}p" "$list")
+	fi
+	url="${PROXY_INSTALL_SUBSCRIPTION_URL:-${SINGBOX_INSTALL_SUBSCRIPTION_URL:-${OP_SINGBOX_SUBSCRIPTION_URL:-}}}"
+	if [ -n "$url" ]; then
+		valid_subscription_url "$url" || die "PROXY_INSTALL_SUBSCRIPTION_URL 格式无效（需要 http:// 或 https://，且不含空白）"
+	else
+		if ! tty_available; then
+			die "非交互更新订阅需要设置 PROXY_INSTALL_SUBSCRIPTION_URL"
+		fi
+		attempts=0
+		while [ "$attempts" -lt 3 ]; do
+			attempts=$((attempts + 1))
+			printf '\n[proxy-install] 请输入订阅 “%s” 的新 URL（输入会显示以便核对）\n' "$tag" > /dev/tty
+			printf '订阅 URL: ' > /dev/tty
+			url=""
+			IFS= read -r url < /dev/tty || url=""
+			if valid_subscription_url "$url"; then break; fi
+			url=""
+			warn "订阅 URL 格式无效（需要 http:// 或 https://，且不含空白），请重试"
+		done
+		[ -n "$url" ] || die "未输入有效的订阅 URL，操作已取消"
+	fi
+	say "预检订阅地址：下载节点列表到临时目录并验证（终端输入会显示，脚本日志不记录 URL）"
+	if ! probe_mihomo_subscription_url "$url"; then
+		rm -f "$WORK_DIR/mihomo-subscription-probe.yaml"
+		die "订阅预检失败：地址超时、返回 HTTP 错误或不是有效的 Clash/V2Ray 节点列表；未修改配置"
+	fi
+	rm -f "$WORK_DIR/mihomo-subscription-probe.yaml"
+	url_esc=$(printf '%s' "$url" | sed 's/\\/\\\\/g; s/"/\\"/g')
+	if command -v pidof >/dev/null 2>&1 && pidof mihomo >/dev/null 2>&1; then was_running=1; fi
+	if mihomo_enabled; then was_enabled=1; fi
+	init_backup
+	snapshot_path "$cfg" "config.yaml"
+	printf 'BACKUP_KIND=mihomo\nWAS_RUNNING=%s\nWAS_ENABLED=%s\n' "$was_running" "$was_enabled" > "$BACKUP_DIR/state.env"
+	ROLLBACK_ARMED=1
+	say "备份原配置到 $BACKUP_DIR"
+	build_mihomo_update_provider_candidate "$cfg" "$tag" "$url_esc" "$candidate" || die "无法更新订阅 URL（仅支持 proxy-providers 中的 url 字段）"
+	"$MIHOMO_BIN" -t -f "$candidate" -d "$MIHOMO_DIR" > "$WORK_DIR/mihomo-sub-check.log" 2>&1 || {
+		cat "$WORK_DIR/mihomo-sub-check.log" >&2
+		die "候选配置未通过 mihomo -t，原配置未替换"
+	}
+	install_file "$candidate" "$cfg" 0600
+	say "配置校验通过并已原子保存"
+	if [ "$was_running" = 1 ]; then
+		if ! reload_mihomo_stable; then
+			recover_failed_mihomo_change
+			die "更新订阅失败：热加载后 mihomo 未保持运行，已回滚到原配置"
+		fi
+		ROLLBACK_ARMED=0
+		say "mihomo 已热加载并保持运行"
+	else
+		ROLLBACK_ARMED=0
+		if [ "$PLATFORM" = "debian" ]; then
+			say "mihomo 当前未运行，配置已保存；请手动执行：systemctl start mihomo"
+		else
+			say "mihomo 当前未运行，配置已保存；请手动执行：$MIHOMO_INIT start"
+		fi
+	fi
+	say "订阅 URL 已更新：$tag；策略组 include-all 会自动包含新节点"
+}
+
+do_update_subscription() {
+	[ -z "$CONFIG_PACKAGE" ] || die "update-subscription 模式不接受 --config"
+	local eng
+	eng=$(detect_active_engine 2>/dev/null || true)
+	case "$eng" in
+		singbox) do_sub_update ;;
+		mihomo) do_mihomo_sub_update ;;
+		honk) die "honk 不支持更新订阅" ;;
+		*) die "无法判断当前代理内核（未运行/未启用或存在多个）；请直接运行 sub-add 或 mihomo-sub-add" ;;
+	esac
+}
+
 do_update_script() {
 	[ -z "$CONFIG_PACKAGE" ] || die "update-script 模式不接受 --config"
 	local installed="$PI_LAUNCHER_SCRIPT" tmp same=0
@@ -4283,7 +4650,7 @@ if [ "$MODE" = "proxy" ]; then
 	exit 0
 fi
 case "$MODE" in
-	sub-add|sub-del|switch-singbox|switch-honk|switch-mihomo|mihomo-sub-add|mihomo-sub-del|update-script|\
+	sub-add|sub-del|switch-singbox|switch-honk|switch-mihomo|mihomo-sub-add|mihomo-sub-del|update-script|update-subscription|\
 	restart-singbox|stop-singbox|status-singbox|restart-honk|stop-honk|status-honk|restart-mihomo|stop-mihomo|status-mihomo) ;;
 	*) bootstrap_if_needed "$@" ;;
 esac
@@ -4315,5 +4682,7 @@ case "$MODE" in
 	switch-singbox) do_switch_engine singbox ;;
 	switch-mihomo) do_switch_engine mihomo ;;
 	update-script) do_update_script ;;
+	update-config) do_update_config ;;
+	update-subscription) do_update_subscription ;;
 	*) die "无效模式：$MODE" ;;
 esac

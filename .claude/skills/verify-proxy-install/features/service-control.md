@@ -10,7 +10,7 @@ running, preserving the one-active-engine rule.
 - `svc-restart` restarts one engine via its init script (OpenWrt) or systemd unit (Debian/Ubuntu) and waits for its process to come up.
 - `svc-stop` stops one engine and waits for the process to exit; boot enablement is left unchanged.
 - `svc-status` prints all three engine states plus config path and panel/API URLs; sing-box also prints its version and Yacd URLs.
-- `svc-menu` exposes the actions in each engine menu (`sing-box` 10/11/12, `honk` 4/5, `mihomo` 10/11; status is entry 3 for honk/mihomo).
+- `svc-menu` exposes the actions in each engine menu (`sing-box` 8/9/10, `honk` 2/3 with status 4, `mihomo` 7/8 with status 9).
 - `svc-guard` makes restart fail when another engine is enabled or running, pointing to the engine-switch menu.
 
 ## How to get to it (user POV)

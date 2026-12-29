@@ -15,7 +15,7 @@ configuration while preserving subscriptions, secrets, and operator customizatio
 
 ## How to get to it (user POV)
 
-- Interactive: `sh install.sh` → `1` (sing-box) → `5` add proxy, `4` manual rule-set update, `8` update config template.
+- Interactive: `sh install.sh` → `6` GitHub 加速代理; `1` (sing-box) → `4` manual rule-set update, `5` update config template.
 - Non-interactive: `sh install.sh proxy`, `sh install.sh rules` (`update-rules`), `sh install.sh template-update` (`update-template`).
 - Installed updater directly: `/usr/libexec/proxy-install-update-rules`.
 

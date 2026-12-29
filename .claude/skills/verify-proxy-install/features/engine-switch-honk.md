@@ -16,8 +16,8 @@ verifies only the chosen engine is running.
 
 ## How to get to it (user POV)
 
-- Main menu: `sh install.sh` → `2` honk (install/update, switch to honk, status), `3` mihomo, or `4` switch engine.
-- sing-box menu: `9` switch to sing-box.
+- Main menu: `sh install.sh` → `2` honk (install/update, restart, stop, status, switch to honk), `3` mihomo, or `4` switch engine.
+- sing-box menu: `11` switch to sing-box.
 - Non-interactive: `sh install.sh honk`, `sh install.sh switch-honk` (`use-honk`), `sh install.sh switch-singbox` (`use-singbox`).
 - Environment: `PROXY_INSTALL_SUBSCRIPTION_URL`, `PROXY_INSTALL_HONK_LAN_IFACE`, `PROXY_INSTALL_HONK_REPLACE_CONFIG=1`.
 
