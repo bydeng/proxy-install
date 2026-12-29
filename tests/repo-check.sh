@@ -242,6 +242,7 @@ if grep -qE '^(port|socks-port|redir-port|tproxy-port):' config/mihomo.example.y
 grep -q '^mixed-port: 7893$' config/mihomo.example.yaml || fail "mihomo mixed-port must avoid sing-box 7890"
 if grep -qE '0\.0\.0\.0:(9090|9095|9527)' config/mihomo.example.yaml; then fail "mihomo template must not reuse sing-box/honk ports"; fi
 grep -q '^  fake-ip-range: 198\.18\.0\.0/16$' config/mihomo.example.yaml || fail "mihomo fake-ip-range must stay in benchmark range"
+grep -q '^  stack: mips$' config/mihomo.example.yaml || fail "mihomo tun stack must default to mips"
 if grep -qE 'GEOSITE,|GEOIP,' config/mihomo.example.yaml; then fail "mihomo template must use rule-providers instead of geosite/geoip geodata"; fi
 grep -q '^  - name: 谷歌服务$' config/mihomo.example.yaml || fail "mihomo Google group missing"
 [ "$(grep -c '^    type: url-test$' config/mihomo.example.yaml)" = 8 ] || fail "mihomo must define 7 region auto groups + 自动选择 url-test groups"
