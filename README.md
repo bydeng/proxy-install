@@ -224,6 +224,7 @@ sing-box（TUN）、mihomo（TUN）与 honk（eBPF）都会接管系统转发、
   - API 密码（写入 `secret`，Clash 面板登录用；可用 `PROXY_INSTALL_MIHOMO_SECRET` 或 `PROXY_INSTALL_API_SECRET` 传入）；
   - Clash 面板三选一（按 GitHub 热度）：`MetaCubeXD`（默认，MetaCubeX 官方面板）/ `Yacd` / `Zashboard`；也可用 `PROXY_INSTALL_MIHOMO_UI` 指定。
 - 分流规则参考 sing-box 模板：规则集全部使用 `rule-provider`（不依赖 geosite/geoip 数据库），包含 Steam 下载 CDN 直连、游戏平台、AI、YouTube、Google、GitHub、OneDrive、Microsoft（`@cn` 直连）、Apple（`@cn` 直连）、Telegram、国内域名/IP 直连、非国内 QUIC/DoT 拒绝；规则集 URL 自动加上已选 GitHub 加速代理前缀（未选择时默认 `https://gh-proxy.com/`）。
+- 策略组与 sing-box 对齐：7 个地区手动组 + 7 个地区自动组（`日本自动`、`香港自动`、`台湾自动`、`狮城自动`、`韩国自动`、`德国自动`、`美国自动`，`url-test` 自动测速）+ `自动选择`；分组定义和各组选项均按 sing-box 顺序排列（服务组、地区手动、地区自动、自动选择、漏网之鱼、GLOBAL）。
 - 已有 `/etc/mihomo/config.yaml` 时默认保留；设置 `PROXY_INSTALL_MIHOMO_REPLACE_CONFIG=1` 才会按标准模板重建。
 - 面板：`http://<LAN IP>:9096/ui/`；API：`http://<LAN IP>:9096`（请求头 `Authorization: Bearer <API 密码>`）。
 - OpenWrt LuCI（服务 → mihomo）：与 sing-box 页面同款布局，提供运行状态/启动停止重启/重载配置、开机自启、版本检查、面板链接、`/etc/mihomo/config.yaml` 的 YAML 语法高亮编辑器（行号、自动缩进、Ctrl+S 保存、全屏、保存前 `mihomo -t` 校验并热加载）以及按级别筛选的服务日志。

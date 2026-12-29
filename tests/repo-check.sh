@@ -244,6 +244,23 @@ if grep -qE '0\.0\.0\.0:(9090|9095|9527)' config/mihomo.example.yaml; then fail 
 grep -q '^  fake-ip-range: 198\.18\.0\.0/16$' config/mihomo.example.yaml || fail "mihomo fake-ip-range must stay in benchmark range"
 if grep -qE 'GEOSITE,|GEOIP,' config/mihomo.example.yaml; then fail "mihomo template must use rule-providers instead of geosite/geoip geodata"; fi
 grep -q '^  - name: 谷歌服务$' config/mihomo.example.yaml || fail "mihomo Google group missing"
+[ "$(grep -c '^    type: url-test$' config/mihomo.example.yaml)" = 8 ] || fail "mihomo must define 7 region auto groups + 自动选择 url-test groups"
+for g in 日本自动 香港自动 台湾自动 狮城自动 韩国自动 德国自动 美国自动 自动选择; do
+	grep -q "^  - name: $g$" config/mihomo.example.yaml || fail "mihomo auto group missing: $g"
+done
+for g in 日本节点 香港节点 台湾节点 狮城节点 韩国节点 德国节点 美国节点; do
+	grep -q "^  - name: $g$" config/mihomo.example.yaml || fail "mihomo region group missing: $g"
+done
+prev=0
+for g in 日本节点 香港节点 台湾节点 狮城节点 韩国节点 德国节点 美国节点 \
+	日本自动 香港自动 台湾自动 狮城自动 韩国自动 德国自动 美国自动 自动选择 漏网之鱼 GLOBAL; do
+	line=$(grep -nF "  - name: $g" config/mihomo.example.yaml | head -n 1 | cut -d: -f1)
+	[ -n "$line" ] && [ "$line" -gt "$prev" ] || fail "mihomo group order mismatch at $g"
+	prev="$line"
+done
+grep -q '^      - 日本自动$' config/mihomo.example.yaml || fail "mihomo selectors must include region auto groups"
+grep -q '^      - 自动选择$' config/mihomo.example.yaml || fail "mihomo selectors must include 自动选择"
+grep -q '^    exclude-filter: (?i)\^(DIRECT|REJECT)\$$' config/mihomo.example.yaml || fail "mihomo auto groups must exclude DIRECT/REJECT"
 grep -A1 '^  - name: 谷歌服务$' config/mihomo.example.yaml | grep -q 'IconSet/Color/Google_Search.png$' || fail "mihomo Google group icon must use Google_Search.png"
 grep -q '^  - name: GitHub$' config/mihomo.example.yaml || fail "mihomo GitHub group missing"
 grep -q '^  - name: 微软服务$' config/mihomo.example.yaml || fail "mihomo Microsoft group missing"
