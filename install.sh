@@ -7,6 +7,7 @@ VERSION_DEFAULT="1.14.6-reF1nd"
 REPO_SLUG="${PROXY_INSTALL_REPO:-${SINGBOX_INSTALL_REPO:-${OP_SINGBOX_REPO:-bydeng/proxy-install}}}"
 REPO_BRANCH="${PROXY_INSTALL_BRANCH:-${SINGBOX_INSTALL_BRANCH:-${OP_SINGBOX_BRANCH:-main}}}"
 REPO_URL_ARCHIVE="https://codeload.github.com/${REPO_SLUG}/tar.gz/refs/heads/${REPO_BRANCH}"
+REPO_URL_INSTALL="https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_BRANCH}/install.sh"
 RELEASE_REPO="reF1nd/sing-box-releases"
 YACD_REPO="${OP_YACD_REPO:-MetaCubeX/Yacd}"
 YACD_REF="${OP_YACD_REF:-gh-pages}"
@@ -170,6 +171,7 @@ proxy-install - 通用 OpenWrt 24.10 / 25.x / Debian / Ubuntu sing-box (reF1nd) 
   sh install.sh switch-honk     切换到 honk：停止并禁用其他内核，启用并启动 honk
   sh install.sh switch-singbox  切换到 sing-box：停止并禁用其他内核，启用并启动 sing-box
   sh install.sh switch-mihomo   切换到 mihomo：停止并禁用其他内核，启用并启动 mihomo
+  sh install.sh update-script   下载最新 install.sh，更新已安装脚本与 pi 快捷命令
 
 选项:
   --mode <模式>                 同一作用（可与 install.sh 后直接跟模式）
@@ -291,7 +293,7 @@ fetch_with_mirror() {
 parse_args() {
 	while [ $# -gt 0 ]; do
 		case "$1" in
-			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy|sub-add|sub-del|add-sub|del-sub|template-update|update-template|honk|switch-honk|use-honk|switch-singbox|use-singbox|mihomo|switch-mihomo|use-mihomo|mihomo-rules|update-mihomo-rules|mihomo-template-update|update-mihomo-template)
+			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy|sub-add|sub-del|add-sub|del-sub|template-update|update-template|honk|switch-honk|use-honk|switch-singbox|use-singbox|mihomo|switch-mihomo|use-mihomo|mihomo-rules|update-mihomo-rules|mihomo-template-update|update-mihomo-template|update-script|self-update)
 				[ -z "$MODE" ] || die "模式重复指定"
 				MODE="$1"; shift ;;
 			--mode)
@@ -327,9 +329,10 @@ parse_args() {
 	if [ "$MODE" = "use-mihomo" ]; then MODE="switch-mihomo"; fi
 	if [ "$MODE" = "update-mihomo-rules" ]; then MODE="mihomo-rules"; fi
 	if [ "$MODE" = "update-mihomo-template" ]; then MODE="mihomo-template-update"; fi
+	if [ "$MODE" = "self-update" ]; then MODE="update-script"; fi
 	case "$MODE" in
-		""|full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update|honk|switch-honk|switch-singbox|mihomo|switch-mihomo|mihomo-rules|mihomo-template-update) ;;
-		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules、proxy、sub-add、sub-del、template-update、honk、switch-honk、switch-singbox、mihomo、switch-mihomo、mihomo-rules、mihomo-template-update）" ;;
+		""|full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update|honk|switch-honk|switch-singbox|mihomo|switch-mihomo|mihomo-rules|mihomo-template-update|update-script) ;;
+		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules、proxy、sub-add、sub-del、template-update、honk、switch-honk、switch-singbox、mihomo、switch-mihomo、mihomo-rules、mihomo-template-update、update-script）" ;;
 	esac
 	SINGBOX_VERSION="${SINGBOX_VERSION#v}"
 }
@@ -467,19 +470,21 @@ choose_main_menu() {
 	printf '      \033[2mTUN 透明代理 · Clash 面板可选 · API :%s\033[0m\n' "$MIHOMO_API_PORT"
 	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
 	printf '   \033[1;32m4\033[0m  切换代理内核（sing-box / honk / mihomo）\n'
+	printf '   \033[1;32m5\033[0m  更新脚本            下载最新 install.sh 并更新已安装脚本与 pi\n'
 	printf '   \033[1;32m0\033[0m  退出（也可输入 q）\n'
 	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
 	printf '  \033[1;33m提示：sing-box / honk / mihomo 互斥，同一时间只能运行一个；切换会自动停止并禁用其他内核。\033[0m\n'
-	printf '\n  请选择 [0-4]: '
+	printf '\n  请选择 [0-5]: '
 	if ! read_choice; then printf '\n'; exit 0; fi
 	case "$CHOICE" in
 		1) choose_singbox_menu ;;
 		2) choose_honk_menu ;;
 		3) choose_mihomo_menu ;;
 		4) interactive_switch_engine ;;
+		5) MODE=update-script; return 0 ;;
 		0|q) exit 0 ;;
-		"") warn "请输入选项（0-4，或 q 退出）" ;;
-		*) warn "无效选择：$CHOICE（请输入 0-4，或 q 退出）" ;;
+		"") warn "请输入选项（0-5，或 q 退出）" ;;
+		*) warn "无效选择：$CHOICE（请输入 0-5，或 q 退出）" ;;
 	esac
 }
 
@@ -1866,14 +1871,10 @@ install_file() {
 	mv -f "$tmp" "$dest" || die "替换失败：$dest"
 }
 
-install_pi_launcher() {
-	# Install the `pi` shortcut that opens this installer's interactive menu.
-	# Only install.sh is persisted; when the local assets/ directory is absent,
-	# the install.sh bootstrap step downloads the current repo tarball on demand.
+install_pi_wrapper() {
+	# Write the `pi` shortcut pointing at the installed installer copy.
 	local tmp
 	[ -n "$PI_BIN" ] || return 0
-	[ -f "$SCRIPT_DIR/install.sh" ] || { warn "未找到 install.sh，跳过 pi 快捷命令安装"; return 0; }
-	install_file "$SCRIPT_DIR/install.sh" "$PI_LAUNCHER_SCRIPT" 0755
 	mkdir -p "$(dirname "$PI_BIN")" || die "无法创建 $(dirname "$PI_BIN")"
 	tmp="${PI_BIN}.proxy-install.$$"
 	{
@@ -1884,6 +1885,16 @@ install_pi_launcher() {
 	chmod 0755 "$tmp" || { rm -f "$tmp"; die "设置 pi 快捷命令权限失败"; }
 	mv -f "$tmp" "$PI_BIN" || { rm -f "$tmp"; die "替换 pi 快捷命令失败"; }
 	say "已安装快捷命令：在终端输入 pi 直接打开 proxy-install 交互菜单（$PI_BIN）"
+}
+
+install_pi_launcher() {
+	# Install the `pi` shortcut and persist this installer as the copy pi runs.
+	# Only install.sh is persisted; when the local assets/ directory is absent,
+	# the install.sh bootstrap step downloads the current repo tarball on demand.
+	[ -n "$PI_BIN" ] || return 0
+	[ -f "$SCRIPT_DIR/install.sh" ] || { warn "未找到 install.sh，跳过 pi 快捷命令安装"; return 0; }
+	install_file "$SCRIPT_DIR/install.sh" "$PI_LAUNCHER_SCRIPT" 0755
+	install_pi_wrapper
 }
 
 import_config_package() {
@@ -3628,6 +3639,42 @@ do_mihomo_template_update() {
 	say "mihomo 配置模板更新完成；备份在 $BACKUP_DIR"
 }
 
+do_update_script() {
+	[ -z "$CONFIG_PACKAGE" ] || die "update-script 模式不接受 --config"
+	local installed="$PI_LAUNCHER_SCRIPT" tmp same=0
+	prepare_workdir
+	tmp="$WORK_DIR/install.sh.latest"
+	say "更新脚本：从 ${REPO_SLUG}（${REPO_BRANCH}）下载最新 install.sh..."
+	if ! fetch_with_mirror "$REPO_URL_INSTALL" "$tmp" "最新 install.sh" 60 1; then
+		die "更新脚本失败：无法下载最新 install.sh（检查网络或 GitHub 加速代理）"
+	fi
+	[ -s "$tmp" ] || die "更新脚本失败：下载内容为空"
+	grep -q '^# proxy-install installer' "$tmp" || die "更新脚本失败：下载内容不是 proxy-install 的 install.sh"
+	grep -q '^parse_args()' "$tmp" || die "更新脚本失败：下载内容不是完整的 install.sh"
+	grep -q '^require_root()' "$tmp" || die "更新脚本失败：下载内容不是完整的 install.sh"
+	sh -n "$tmp" >/dev/null 2>&1 || die "更新脚本失败：下载的 install.sh 语法校验未通过（可能下载不完整）"
+
+	if [ -f "$installed" ] && command -v cmp >/dev/null 2>&1 && cmp -s "$tmp" "$installed"; then same=1; fi
+	if [ "$same" = 1 ] && [ -x "$PI_BIN" ] && grep -Fq "exec sh '$installed'" "$PI_BIN" 2>/dev/null; then
+		say "已安装的脚本副本已是最新版本：$installed（$PI_BIN 已指向该脚本），无需更新"
+		return 0
+	fi
+
+	init_backup
+	snapshot_path "$installed" "proxy-install-install.sh"
+	snapshot_path "$PI_BIN" "proxy-install-pi"
+	ROLLBACK_ARMED=1
+	if [ "$same" = 1 ]; then
+		say "脚本副本已是最新版本：$installed；刷新 $PI_BIN 快捷命令"
+	else
+		install_file "$tmp" "$installed" 0755
+		say "已更新脚本副本：$installed（新脚本将在下次运行 pi 或重新执行脚本时生效）"
+	fi
+	install_pi_wrapper
+	ROLLBACK_ARMED=0
+	say "脚本更新完成；备份：$BACKUP_DIR"
+}
+
 # ---------- entry ----------
 parse_args "$@"
 require_root
@@ -3645,7 +3692,7 @@ if [ "$MODE" = "proxy" ]; then
 	exit 0
 fi
 case "$MODE" in
-	sub-add|sub-del|switch-singbox|switch-honk|switch-mihomo) ;;
+	sub-add|sub-del|switch-singbox|switch-honk|switch-mihomo|update-script) ;;
 	*) bootstrap_if_needed "$@" ;;
 esac
 case "$MODE" in
@@ -3663,5 +3710,6 @@ case "$MODE" in
 	switch-honk) do_switch_engine honk ;;
 	switch-singbox) do_switch_engine singbox ;;
 	switch-mihomo) do_switch_engine mihomo ;;
+	update-script) do_update_script ;;
 	*) die "无效模式：$MODE" ;;
 esac

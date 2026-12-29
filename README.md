@@ -21,6 +21,7 @@
 - mihomo 安装时输入 API 密码、选择 Clash 面板（MetaCubeXD / Yacd / Zashboard），配置模板不含任何订阅地址与节点
 - mihomo 支持更新配置模板（保留订阅、API 密码与自定义策略组/规则）和手动更新本地规则集缓存（流程与 sing-box 一致，不创建定时任务）
 - 每日配置备份（保留 30 天）、安装前快照、失败自动回滚、幂等重复运行
+- 支持一键更新脚本本身（下载最新 `install.sh`，校验后更新 `/usr/libexec/proxy-install/install.sh` 与 `pi` 快捷命令）
 - `full` / `honk` / `mihomo` 安装后提供 `pi` 快捷命令，输入 `pi` 直接打开交互菜单
 
 ## 支持范围
@@ -67,6 +68,7 @@ sh /tmp/proxy-install.sh
 | `2` | honk 管理菜单 |
 | `3` | mihomo 管理菜单 |
 | `4` | 切换代理内核（sing-box / honk / mihomo） |
+| `5` | 更新脚本（下载最新 `install.sh` 并刷新已安装脚本与 `pi`） |
 | `0` / `q` | 退出 |
 
 **sing-box 管理菜单**
@@ -114,7 +116,11 @@ sh /tmp/proxy-install.sh
 | OpenWrt / ImmortalWrt | `/usr/bin/pi` |
 | Debian / Ubuntu | `/usr/local/bin/pi` |
 
-之后在目标机终端直接输入 `pi` 即可打开交互菜单，也支持透传参数（如 `pi --help`）。`pi` 调用 `/usr/libexec/proxy-install/install.sh`，选择需要资源的操作时会按需下载最新源码包。
+之后在目标机终端直接输入 `pi` 即可打开交互菜单，也支持透传参数（如 `pi --help`、`pi update-script`）。`pi` 调用 `/usr/libexec/proxy-install/install.sh`，选择需要资源的操作时会按需下载最新源码包。
+
+### 更新脚本
+
+`sh install.sh update-script`（别名 `self-update`，或主菜单 `5` / `pi update-script`）会从仓库下载最新 `install.sh`，经来源与 `sh -n` 语法校验后，备份并原子替换 `/usr/libexec/proxy-install/install.sh`，同时刷新 `pi` 快捷命令；已是最新版本时不重复写入。新脚本在下次运行 `pi` 或重新执行脚本时生效，支持已选 GitHub 加速代理与镜像回退。
 
 ## 非交互模式
 
@@ -134,9 +140,10 @@ sh install.sh mihomo-template-update # 用新模板更新 mihomo 策略组/规�
 sh install.sh switch-honk     # 切换为 honk
 sh install.sh switch-singbox  # 切换为 sing-box
 sh install.sh switch-mihomo   # 切换为 mihomo
+sh install.sh update-script   # 下载最新 install.sh，更新已安装脚本与 pi
 ```
 
-别名：`update-yacd`、`update-rules`、`add-sub`、`del-sub`、`update-template`、`use-honk`、`use-singbox`、`use-mihomo`、`update-mihomo-rules`、`update-mihomo-template`。也可用 `--mode <模式>` 或环境变量 `PROXY_INSTALL_MODE`。
+别名：`update-yacd`、`update-rules`、`add-sub`、`del-sub`、`update-template`、`use-honk`、`use-singbox`、`use-mihomo`、`update-mihomo-rules`、`update-mihomo-template`、`self-update`。也可用 `--mode <模式>` 或环境变量 `PROXY_INSTALL_MODE`。
 
 常用环境变量：
 
