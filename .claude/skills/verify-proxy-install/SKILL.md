@@ -7,8 +7,8 @@ description: Drive and prove proxy-install, a root-run POSIX sh transparent-prox
 
 `proxy-install` is a single POSIX sh installer CLI (`install.sh`). The user surface is
 `sh install.sh [mode]` (interactive menus or non-interactive modes), plus web panels the
-installed engines serve on the target: Yacd `:9095/ui/`, dashboard `:9090`, doona
-`http://<LAN IP>:9527/ui/`, and OpenWrt LuCI "服务 → sing-box / daehonk".
+installed engines serve on the target: Yacd `:9095/ui/`, dashboard `:9090`, mihomo Clash
+panel `:9096/ui/`, doona `http://<LAN IP>:9527/ui/`, and OpenWrt LuCI "服务 → sing-box / daehonk".
 
 This checkout lives on a Windows host under Git Bash (MSYS). That host is **not** a
 proxy-install target: `id -u` is non-zero and there is no `/etc/openwrt_release` or
@@ -65,8 +65,9 @@ Helper: `sh .claude/skills/verify-proxy-install/verify.sh <command>` (run from r
   `--help`/`-h` unless `VERIFY_ALLOW_TARGET=1` is set.
 - `repo-check` — runs `sh tests/repo-check.sh`, `dash -n install.sh`, LF-normalized
   `dash -n` on `assets/rules/proxy-install-update-rules`,
-  `assets/init/sing-box.init`, `assets/systemd/singbox-wait-wan`,
-  `assets/luci/singbox-ctl`, `bash -n assets/backup/backup.sh`, and (when `node` exists)
+  `assets/init/sing-box.init`, `assets/init/mihomo.init`, `assets/systemd/singbox-wait-wan`,
+  `assets/systemd/mihomo-wait-wan`, `assets/luci/singbox-ctl`,
+  `bash -n assets/backup/backup.sh`, and (when `node` exists)
   JSON-parse of `config/config.example.json`; writes the transcript.
 - `cleanup --run <run-id>` — removes the run's scratch directory; leaves artifacts.
 
@@ -91,8 +92,10 @@ sh install.sh full            # adds PROXY_INSTALL_API_SECRET / PROXY_INSTALL_SU
 sh install.sh sub-add
 sh install.sh sub-del
 sh install.sh honk
+sh install.sh mihomo          # adds PROXY_INSTALL_MIHOMO_SECRET / PROXY_INSTALL_SUBSCRIPTION_URL / PROXY_INSTALL_MIHOMO_UI
 sh install.sh switch-honk
 sh install.sh switch-singbox
+sh install.sh switch-mihomo
 sh install.sh rules
 sh install.sh template-update
 sh install.sh yacd-update

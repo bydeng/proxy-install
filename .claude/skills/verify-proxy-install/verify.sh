@@ -46,6 +46,8 @@ cmd_doctor() {
 	rc=0
 	echo "repo_root=$REPO_ROOT"
 	for f in install.sh tests/repo-check.sh config/config.example.json config/merge-template.jq \
+		config/mihomo.example.yaml assets/init/mihomo.init assets/ui-zashboard/index.html \
+		assets/luci/mihomo/main.js assets/luci/mihomo-ctl assets/luci/luci-app-mihomo.menu.json \
 		assets/rules/proxy-install-update-rules assets/honk/config.dae assets/yacd/group-icons.json; do
 		if [ -e "$REPO_ROOT/$f" ]; then
 			echo "file[$f]=present"
@@ -78,7 +80,8 @@ cmd_doctor() {
 	fi
 
 	for f in assets/rules/proxy-install-update-rules assets/init/sing-box.init \
-		assets/systemd/singbox-wait-wan assets/luci/singbox-ctl; do
+		assets/init/mihomo.init assets/systemd/singbox-wait-wan \
+		assets/systemd/mihomo-wait-wan assets/luci/singbox-ctl assets/luci/mihomo-ctl; do
 		orig_bytes=$(wc -c < "$REPO_ROOT/$f" 2>/dev/null || echo 0)
 		lf_bytes=$(tr -d '\r' < "$REPO_ROOT/$f" 2>/dev/null | wc -c)
 		if [ "$orig_bytes" = "$lf_bytes" ]; then
@@ -96,7 +99,8 @@ cmd_doctor() {
 			rc=1
 		fi
 		for f in assets/rules/proxy-install-update-rules assets/init/sing-box.init \
-			assets/systemd/singbox-wait-wan assets/luci/singbox-ctl; do
+			assets/init/mihomo.init assets/systemd/singbox-wait-wan \
+			assets/systemd/mihomo-wait-wan assets/luci/singbox-ctl assets/luci/mihomo-ctl; do
 			if (cd "$REPO_ROOT" && tr -d '\r' < "$f" | dash -n) 2>/dev/null; then
 				echo "dash_syntax[$f]=PASS"
 			else
@@ -134,7 +138,8 @@ cmd_repo_check() {
 		[ "$r" = 0 ] || rc=1
 
 		for f in assets/rules/proxy-install-update-rules assets/init/sing-box.init \
-			assets/systemd/singbox-wait-wan assets/luci/singbox-ctl; do
+			assets/init/mihomo.init assets/systemd/singbox-wait-wan \
+			assets/systemd/mihomo-wait-wan assets/luci/singbox-ctl assets/luci/mihomo-ctl; do
 			r=0
 			(cd "$REPO_ROOT" && tr -d '\r' < "$f" | dash -n) >/dev/null 2>&1 || r=$?
 			printf '$ tr -d "\\r" < %s | dash -n\nexit=%s\n\n' "$f" "$r" >> "$log"

@@ -12,3 +12,14 @@
 *.woff2 binary
 *.jpg binary
 *.webp binary
+
+# Extensionless shell scripts/assets must stay LF on Windows checkouts too.
+assets/rules/* text eol=lf
+assets/init/* text eol=lf
+assets/systemd/* text eol=lf
+assets/backup/* text eol=lf
+assets/debian/* text eol=lf
+assets/luci/* text eol=lf
+assets/luci/mihomo/* text eol=lf
+config/*.jq text eol=lf
+config/*.yaml text eol=lf

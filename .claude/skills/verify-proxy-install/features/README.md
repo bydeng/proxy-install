@@ -58,4 +58,5 @@ behavior. It then uses exactly four H2 sections in this order.
 - [sing-box full install and updates](./singbox-full-install.md) covers `full`, `yacd`, `yacd-update`, and `rules`; Linux root target only.
 - [Subscription management](./subscriptions.md) covers `sub-add` and `sub-del`; Linux root target only.
 - [Engine switch and honk](./engine-switch-honk.md) covers `honk`, `switch-honk`, `switch-singbox`, and the interactive engine menu; Linux root target only.
+- [mihomo install, dashboard, and switch](./mihomo.md) covers `mihomo`, `switch-mihomo`, API password, dashboard selection, and config preservation; Linux root target only.
 - [GitHub proxy, rules, and template update](./github-proxy-rules-template.md) covers `proxy`, manual rule updates, and `template-update`; Linux root target only.

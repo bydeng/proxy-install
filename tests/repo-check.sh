@@ -19,6 +19,8 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 sh -n install.sh || fail "install.sh syntax"
 sh -n assets/systemd/singbox-wait-wan || fail "WAN wait helper syntax"
 sh -n assets/rules/proxy-install-update-rules || fail "rule updater syntax"
+sh -n assets/luci/singbox-ctl || fail "singbox-ctl syntax"
+sh -n assets/luci/mihomo-ctl || fail "mihomo-ctl syntax"
 bash -n assets/backup/backup.sh || fail "backup script syntax"
 grep -q '^ExecStart=/usr/local/bin/sing-box run -c /etc/singbox/config.json$' assets/systemd/sing-box.service || fail "systemd ExecStart"
 grep -q 'PLATFORM="debian"' install.sh || fail "Debian platform detection"
@@ -187,6 +189,96 @@ grep -q 'flush_dnsmasq_cache' install.sh || fail "dnsmasq FakeIP cache flush mis
 grep -q 'reset_honk_doona_auth' install.sh || fail "honk doona auth reset missing"
 grep -q 'honk.db-wal' install.sh || fail "honk doona state db cleanup incomplete"
 grep -q '互斥' README.md && grep -q 'honk' README.md || fail "README must document honk/sing-box conflict"
+
+# mihomo support: sanitized config template (no subscription URL or node
+# credentials), three bundled Clash dashboards, service files, installer wiring.
+[ -s config/mihomo.example.yaml ] || fail "mihomo config template missing"
+[ -f assets/ui-base/index.html ] || fail "yacd assets missing"
+[ -f assets/ui-base/metacubexd/index.html ] || fail "metacubexd assets missing"
+[ -f assets/ui-zashboard/index.html ] || fail "zashboard assets missing"
+[ -f assets/init/mihomo.init ] || fail "mihomo init script missing"
+[ -f assets/systemd/mihomo.service ] || fail "mihomo systemd unit missing"
+[ -f assets/systemd/mihomo-wait-wan ] || fail "mihomo WAN wait helper missing"
+sh -n assets/init/mihomo.init || fail "mihomo init syntax"
+sh -n assets/systemd/mihomo-wait-wan || fail "mihomo wait-wan syntax"
+grep -q '^ExecStart=/usr/local/bin/mihomo -d /etc/mihomo -f /etc/mihomo/config.yaml$' assets/systemd/mihomo.service || fail "mihomo systemd ExecStart"
+grep -q '^PROG=/usr/local/bin/mihomo$' assets/init/mihomo.init || fail "mihomo init PROG"
+grep -q '^CONF=/etc/mihomo/config.yaml$' assets/init/mihomo.init || fail "mihomo init CONF"
+
+grep -q '__SUBSCRIPTION_URL__' config/mihomo.example.yaml || fail "mihomo subscription placeholder missing"
+grep -q '__MIHOMO_SECRET__' config/mihomo.example.yaml || fail "mihomo secret placeholder missing"
+grep -q '__GEO_PROXY__' config/mihomo.example.yaml || fail "mihomo GitHub proxy placeholder missing"
+if grep -qE 'url: "https?://(raw\.githubusercontent\.com|github\.com)/' config/mihomo.example.yaml; then fail "mihomo rule-provider URLs must use the GitHub proxy placeholder"; fi
+grep -q 'geo_prefix="${PROXY_PREFIX:-https://gh-proxy.com/}"' install.sh || fail "mihomo rule-provider GitHub proxy default missing"
+grep -q '^external-controller: 0.0.0.0:__MIHOMO_API_PORT__$' config/mihomo.example.yaml || fail "mihomo controller placeholder missing"
+grep -q '^external-ui: /etc/mihomo/ui$' config/mihomo.example.yaml || fail "mihomo external-ui path missing"
+grep -q '^secret: "__MIHOMO_SECRET__"$' config/mihomo.example.yaml || fail "mihomo secret line missing"
+if grep -qE 'external-ui-url|external-ui-name' config/mihomo.example.yaml; then fail "mihomo template must not auto-download UI"; fi
+if grep -qE '^(port|socks-port|redir-port|tproxy-port):' config/mihomo.example.yaml; then fail "mihomo template must not expose extra proxy ports"; fi
+grep -q '^mixed-port: 7893$' config/mihomo.example.yaml || fail "mihomo mixed-port must avoid sing-box 7890"
+if grep -qE '0\.0\.0\.0:(9090|9095|9527)' config/mihomo.example.yaml; then fail "mihomo template must not reuse sing-box/honk ports"; fi
+grep -q '^  fake-ip-range: 198\.18\.0\.0/16$' config/mihomo.example.yaml || fail "mihomo fake-ip-range must stay in benchmark range"
+if grep -qE 'GEOSITE,|GEOIP,' config/mihomo.example.yaml; then fail "mihomo template must use rule-providers instead of geosite/geoip geodata"; fi
+grep -q '^  - name: 谷歌服务$' config/mihomo.example.yaml || fail "mihomo Google group missing"
+grep -q '^  - name: GitHub$' config/mihomo.example.yaml || fail "mihomo GitHub group missing"
+grep -q '^  - name: 微软服务$' config/mihomo.example.yaml || fail "mihomo Microsoft group missing"
+grep -q 'RULE-SET,Steam,游戏平台' config/mihomo.example.yaml || fail "mihomo Steam proxy rule missing"
+grep -q 'RULE-SET,AppleCN,DIRECT' config/mihomo.example.yaml || fail "mihomo Apple CN direct rule missing"
+grep -q 'RULE-SET,Apple,苹果服务' config/mihomo.example.yaml || fail "mihomo Apple proxy rule missing"
+grep -q 'RULE-SET,MicrosoftCN,DIRECT' config/mihomo.example.yaml || fail "mihomo Microsoft CN direct rule missing"
+grep -q 'RULE-SET,Microsoft,微软服务' config/mihomo.example.yaml || fail "mihomo Microsoft proxy rule missing"
+grep -q 'RULE-SET,GameDownload,DIRECT' config/mihomo.example.yaml || fail "mihomo game download direct rule missing"
+grep -q 'RULE-SET,cn_ip,DIRECT,no-resolve' config/mihomo.example.yaml || fail "mihomo cn_ip direct rule missing"
+mihomo_steam_dl=$(grep -nF 'DOMAIN-SUFFIX,steamcontent.com,DIRECT' config/mihomo.example.yaml | head -n 1 | cut -d: -f1)
+mihomo_steam_proxy=$(grep -nF 'RULE-SET,Steam,游戏平台' config/mihomo.example.yaml | head -n 1 | cut -d: -f1)
+[ -n "$mihomo_steam_dl" ] && [ -n "$mihomo_steam_proxy" ] && [ "$mihomo_steam_dl" -lt "$mihomo_steam_proxy" ] || fail "mihomo Steam CDN direct rules must precede Steam proxy rule"
+if grep -qE 'sub\.ddyb\.cc|download/collection' config/mihomo.example.yaml; then fail "mihomo template must not embed a private subscription URL"; fi
+
+grep -q '^do_mihomo()' install.sh || fail "mihomo install routine missing"
+grep -q 'mihomo) do_mihomo' install.sh || fail "mihomo mode dispatch missing"
+grep -q 'switch-mihomo) do_switch_engine mihomo' install.sh || fail "mihomo switch dispatch missing"
+grep -q 'MIHOMO_API_PORT="9096"' install.sh || fail "mihomo API port constant missing"
+grep -q 'PROXY_INSTALL_MIHOMO_SECRET' install.sh || fail "mihomo API secret prompt missing"
+grep -q 'PROXY_INSTALL_MIHOMO_UI' install.sh || fail "mihomo dashboard selection missing"
+grep -q 'metacubexd|yacd|zashboard' install.sh || fail "mihomo dashboard allowlist missing"
+grep -q 'ui-zashboard' install.sh || fail "mihomo zashboard assets not wired"
+grep -q 'mihomo-linux-amd64-compatible' install.sh || fail "mihomo amd64 asset naming missing"
+grep -q 'fd5dffb1d8b3a9428fc63b42dc31c7620165cb46a76e0fe313eb1d41ef4d0f69' install.sh || fail "mihomo amd64 SHA256 missing"
+grep -q '8ded8c0519e8c10cecdc0e41f1317e798c47947f7337c91a562600ab3ce60925' install.sh || fail "mihomo arm64 SHA256 missing"
+grep -q 'MIHOMO_SHA256' install.sh || fail "mihomo version override checksum missing"
+grep -q 'show_mihomo_access_info' install.sh || fail "mihomo access info missing"
+grep -q 'disable_dae_for_honk mihomo' install.sh || fail "mihomo dae conflict handling missing"
+grep -q 'PROXY_INSTALL_MIHOMO_REPLACE_CONFIG' install.sh || fail "mihomo config replace override missing"
+grep -q 'mihomo' README.md || fail "README must document mihomo"
+
+# LuCI pages: sing-box (optimized JSON editor) and mihomo (same layout with a
+# YAML editor); both need code highlighting, service control and guarded apply.
+[ -s assets/luci/main.js ] || fail "sing-box LuCI main.js missing"
+[ -s assets/luci/mihomo/main.js ] || fail "mihomo LuCI main.js missing"
+[ -x assets/luci/mihomo-ctl ] || [ -s assets/luci/mihomo-ctl ] || fail "mihomo LuCI helper missing"
+[ -s assets/luci/luci-app-mihomo.menu.json ] || fail "mihomo LuCI menu missing"
+[ -s assets/luci/luci-app-mihomo.acl.json ] || fail "mihomo LuCI ACL missing"
+grep -q 'highlightJSONLine' assets/luci/main.js || fail "sing-box LuCI JSON highlighter missing"
+grep -q 'pi-gutter' assets/luci/main.js || fail "sing-box LuCI editor gutter missing"
+grep -q 'highlightYAMLLine' assets/luci/mihomo/main.js || fail "mihomo LuCI YAML highlighter missing"
+grep -q 'pi-gutter' assets/luci/mihomo/main.js || fail "mihomo LuCI editor gutter missing"
+grep -q 'pi-key' assets/luci/mihomo/main.js || fail "mihomo YAML key token style missing"
+grep -q "const CTL = '/usr/libexec/mihomo-ctl'" assets/luci/mihomo/main.js || fail "mihomo LuCI ctl path missing"
+grep -q "const CONF = '/etc/mihomo/config.yaml'" assets/luci/mihomo/main.js || fail "mihomo LuCI config path missing"
+grep -q '"path": "mihomo/main"' assets/luci/luci-app-mihomo.menu.json || fail "mihomo LuCI menu view path"
+grep -q '"/etc/mihomo/config.yaml.candidate": \[ "write" \]' assets/luci/luci-app-mihomo.acl.json || fail "mihomo LuCI ACL candidate write missing"
+grep -q '"/usr/libexec/mihomo-ctl \*": \[ "exec" \]' assets/luci/luci-app-mihomo.acl.json || fail "mihomo LuCI ACL ctl exec missing"
+grep -q '"\$BIN" -t -f "\$CAND" -d "\$DIR"' assets/luci/mihomo-ctl || fail "mihomo-ctl validation missing"
+grep -q 'mihomo -t' assets/luci/mihomo-ctl || fail "mihomo-ctl must run mihomo -t"
+grep -q 'luci/mihomo/main.js' install.sh || fail "mihomo LuCI view not installed"
+grep -q 'luci/mihomo-ctl' install.sh || fail "mihomo LuCI ctl not installed"
+grep -q 'luci-app-mihomo.menu.json' install.sh || fail "mihomo LuCI menu not installed"
+grep -q 'luci-app-mihomo.acl.json' install.sh || fail "mihomo LuCI ACL not installed"
+grep -q 'MIHOMO_LUCI_BASE="/www/luci-static/resources/view/mihomo"' install.sh || fail "mihomo LuCI base path missing"
+if command -v node >/dev/null 2>&1; then
+	node --check assets/luci/main.js || fail "sing-box LuCI JS syntax"
+	node --check assets/luci/mihomo/main.js || fail "mihomo LuCI JS syntax"
+fi
 
 # A private config or cache must never be present.
 for forbidden in config/config.json config/sub.json config/xbsj.json config/cache.db; do

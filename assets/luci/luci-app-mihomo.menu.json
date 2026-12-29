@@ -1,0 +1,13 @@
+{
+	"admin/services/mihomo": {
+		"title": "mihomo",
+		"order": 62,
+		"action": {
+			"type": "view",
+			"path": "mihomo/main"
+		},
+		"depends": {
+			"acl": [ "luci-app-mihomo" ]
+		}
+	}
+}

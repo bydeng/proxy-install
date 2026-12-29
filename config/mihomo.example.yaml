@@ -1,0 +1,405 @@
+# Mihomo (Clash.Meta) 配置模板 —— proxy-install
+#
+# 本仓库不包含真实订阅 URL、节点凭据或 API 密码。
+# 安装时 install.sh 替换模板中的占位符后写入 /etc/mihomo/config.yaml：
+#   - 节点订阅地址占位符 → proxy-providers.sub.url
+#   - API 密码占位符     → secret（external-controller 与所有 Clash 面板共用）
+#   - 面板 / API 端口占位符 → external-controller（默认 9096，避开 sing-box 9090/9095 与 honk 9527）
+#   - GitHub 加速前缀占位符 → 规则集 URL 前缀（已选 GitHub 加速代理，默认 https://gh-proxy.com/）
+
+# 全局配置
+mixed-port: 7893
+allow-lan: true
+bind-address: "*"
+ipv6: false
+log-level: warning
+find-process-mode: 'off'
+keep-alive-idle: 600
+keep-alive-interval: 15
+disable-keep-alive: false
+
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+# 节点订阅：安装时注入，模板本身不含任何真实地址
+proxy-providers:
+  sub:
+    type: http
+    interval: 1800
+    health-check:
+      enable: true
+      url: https://www.gstatic.com/generate_204
+      interval: 300
+    proxy: DIRECT
+    url: "__SUBSCRIPTION_URL__"
+
+# DNS 模块
+dns:
+  enable: true
+  listen: 0.0.0.0:1053
+  ipv6: false
+  respect-rules: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.0/16
+  fake-ip-filter-mode: blacklist
+  fake-ip-filter:
+    - "rule-set:private_domain,cn_domain"
+    - "+.services.googleapis.cn"
+    - "+.xn--ngstr-lra8j.com"
+    - "time.*.com"
+    - "+.pool.ntp.org"
+    - "+.ntp.tencent.com"
+    - "+.ntp1.aliyun.com"
+    - "+.ntp.ntsc.ac.cn"
+    - "+.cn.ntp.org.cn"
+  default-nameserver:
+    - 223.5.5.5
+  proxy-server-nameserver:
+    - 223.5.5.5
+  nameserver:
+    - 120.80.88.88
+    - 119.29.29.29
+    - 223.5.5.5
+  nameserver-policy:
+    # Steam 下载 CDN 使用国内 DNS 解析，返回就近 CDN 节点
+    "+.steamcontent.com": 223.5.5.5
+    "+.steampipe.akamaized.net": 223.5.5.5
+    "+.steampipe-kr.akamaized.net": 223.5.5.5
+    "+.steampipe-partner.akamaized.net": 223.5.5.5
+    "+.steam.eca.qtlglb.com": 223.5.5.5
+    "+.steam.naeu.qtlglb.com": 223.5.5.5
+    "+.steam.ru.qtlglb.com": 223.5.5.5
+    "+.edge.steam-dns.top.comcast.net": 223.5.5.5
+
+# 控制面板 / API（API 密码安装时输入）
+external-controller: 0.0.0.0:__MIHOMO_API_PORT__
+secret: "__MIHOMO_SECRET__"
+external-ui: /etc/mihomo/ui
+
+# 协议嗅探（对应 sing-box 的 sniff 动作）
+sniffer:
+  enable: true
+  force-dns-mapping: true
+  parse-pure-ip: true
+  override-destination: true
+  sniff:
+    HTTP:
+      ports: [80, 8080-8880]
+    TLS:
+      ports: [443, 8443]
+    QUIC:
+      ports: [443, 8443]
+  skip-domain:
+    - "push.apple.com"
+
+# 入站：TUN 透明代理
+tun:
+  enable: true
+  # system/gvisor/mixed
+  stack: mixed
+  dns-hijack: ["any:53", "tcp://any:53"]
+  auto-route: true
+  auto-redirect: true
+  auto-detect-interface: true
+
+proxy-groups:
+  - name: 节点选择
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Proxy.png
+    type: select
+    proxies:
+      - 香港节点
+      - 台湾节点
+      - 狮城节点
+      - 日本节点
+      - 美国节点
+      - 韩国节点
+      - 手动切换
+      - DIRECT
+  - name: 手动切换
+    icon: https://fastly.jsdelivr.net/gh/shindgewongxj/WHATSINStash@master/icon/select.png
+    include-all: true
+    type: select
+  - name: 香港节点
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Hong_Kong.png
+    include-all: true
+    filter: (?i)港|HK|hk|Hong Kong|HongKong|hongkong
+    type: select
+    interval: 300
+    tolerance: 50
+  - name: 日本节点
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Japan.png
+    include-all: true
+    filter: (?i)日本|川日|东京|大阪|泉日|埼玉|沪日|深日|JP|Japan
+    type: select
+    interval: 300
+    tolerance: 50
+  - name: 美国节点
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/United_States.png
+    include-all: true
+    filter: (?i)美|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥|US|United States
+    type: select
+    interval: 300
+    tolerance: 50
+  - name: 台湾节点
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Taiwan.png
+    include-all: true
+    filter: (?i)台|新北|彰化|TW|Taiwan
+    type: select
+    interval: 300
+    tolerance: 50
+  - name: 狮城节点
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Singapore.png
+    include-all: true
+    filter: (?i)新加坡|坡|狮城|SG|Singapore
+    type: select
+    interval: 300
+    tolerance: 50
+  - name: 韩国节点
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Korea.png
+    include-all: true
+    filter: (?i)KR|Korea|KOR|首尔|韩|韓
+    type: select
+    interval: 300
+    tolerance: 50
+  - name: 电报消息
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Telegram.png
+    type: select
+    proxies:
+      - 节点选择
+      - 狮城节点
+      - 香港节点
+      - 台湾节点
+      - 日本节点
+      - 美国节点
+      - 韩国节点
+      - 手动切换
+      - DIRECT
+  - name: AI节点
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Bot.png
+    type: select
+    proxies:
+      - 节点选择
+      - 狮城节点
+      - 香港节点
+      - 台湾节点
+      - 日本节点
+      - 美国节点
+      - 韩国节点
+      - 手动切换
+      - DIRECT
+  - name: 油管视频
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/YouTube.png
+    type: select
+    proxies:
+      - 节点选择
+      - 狮城节点
+      - 香港节点
+      - 台湾节点
+      - 日本节点
+      - 美国节点
+      - 韩国节点
+      - 手动切换
+      - DIRECT
+  - name: 谷歌服务
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Google.png
+    type: select
+    proxies:
+      - 节点选择
+      - 狮城节点
+      - 香港节点
+      - 台湾节点
+      - 日本节点
+      - 美国节点
+      - 韩国节点
+      - 手动切换
+      - DIRECT
+  - name: GitHub
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/GitHub.png
+    type: select
+    proxies:
+      - 节点选择
+      - 狮城节点
+      - 香港节点
+      - 台湾节点
+      - 日本节点
+      - 美国节点
+      - 韩国节点
+      - 手动切换
+      - DIRECT
+  - name: 微软云盘
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/OneDrive.png
+    type: select
+    proxies:
+      - DIRECT
+      - 节点选择
+      - 美国节点
+      - 香港节点
+      - 台湾节点
+      - 狮城节点
+      - 日本节点
+      - 韩国节点
+      - 手动切换
+  - name: 微软服务
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Microsoft.png
+    type: select
+    proxies:
+      - DIRECT
+      - 节点选择
+      - 美国节点
+      - 香港节点
+      - 台湾节点
+      - 狮城节点
+      - 日本节点
+      - 韩国节点
+      - 手动切换
+  - name: 苹果服务
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Apple.png
+    type: select
+    proxies:
+      - DIRECT
+      - 节点选择
+      - 美国节点
+      - 香港节点
+      - 台湾节点
+      - 狮城节点
+      - 日本节点
+      - 韩国节点
+      - 手动切换
+  - name: 游戏平台
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Game.png
+    type: select
+    proxies:
+      - DIRECT
+      - 节点选择
+      - 美国节点
+      - 香港节点
+      - 台湾节点
+      - 狮城节点
+      - 日本节点
+      - 韩国节点
+      - 手动切换
+  - name: 漏网之鱼
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Final.png
+    type: select
+    proxies:
+      - 节点选择
+      - DIRECT
+      - 香港节点
+      - 台湾节点
+      - 狮城节点
+      - 日本节点
+      - 美国节点
+      - 韩国节点
+      - 手动切换
+  - name: GLOBAL
+    icon: https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Global.png
+    include-all: true
+    type: select
+    proxies:
+      - 节点选择
+      - 手动切换
+      - 电报消息
+      - AI节点
+      - 油管视频
+      - 谷歌服务
+      - GitHub
+      - 微软云盘
+      - 微软服务
+      - 苹果服务
+      - 游戏平台
+      - 漏网之鱼
+      - 香港节点
+      - 日本节点
+      - 美国节点
+      - 台湾节点
+      - 狮城节点
+      - 韩国节点
+
+rule-anchor:
+  ip: &ip {type: http, interval: 86400, behavior: ipcidr, format: mrs}
+  domain: &domain {type: http, interval: 86400, behavior: domain, format: mrs}
+  class: &class {type: http, interval: 86400, behavior: classical, format: text}
+
+rule-providers:
+  private_domain: { <<: *domain, url: "__GEO_PROXY__https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/private.mrs" }
+  Telegram: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/telegram.mrs" }
+  Telegram_ip: { <<: *ip, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/telegram.mrs" }
+  OneDrive: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/onedrive.mrs" }
+  Microsoft: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/microsoft.mrs" }
+  MicrosoftCN: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/microsoft@cn.mrs" }
+  Apple: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/apple.mrs" }
+  AppleCN: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/apple@cn.mrs" }
+  OpenAi: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/openai.mrs" }
+  Gemini: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/google-gemini.mrs" }
+  AI: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/category-ai-!cn.mrs" }
+  SteamCN: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/steam@cn.mrs" }
+  Steam: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/steam.mrs" }
+  GamesCN: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/category-games@cn.mrs" }
+  GamesNonCN: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/category-games-!cn.mrs" }
+  GameDownload: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/category-game-platforms-download.mrs" }
+  GeolocationNonCN: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/geolocation-!cn.mrs" }
+  Epic: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/epicgames.mrs" }
+  Origin: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/origin.mrs" }
+  Sony: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/sony.mrs" }
+  Nintendo: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/nintendo.mrs" }
+  YouTube: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/youtube.mrs" }
+  github: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/github.mrs" }
+  google: { <<: *domain, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/google.mrs" }
+  vpsip: { <<: *class, url: "__GEO_PROXY__https://raw.githubusercontent.com/bydeng/Mihomo_rule_list/refs/heads/main/VPS_IP.list" }
+  mydirect: { <<: *class, url: "__GEO_PROXY__https://raw.githubusercontent.com/bydeng/Mihomo_rule_list/refs/heads/main/my.direct.list" }
+  cn_domain: { <<: *domain, url: "__GEO_PROXY__https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/cn.mrs" }
+  cn_ip: { <<: *ip, url: "__GEO_PROXY__https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/cn.mrs" }
+  private_ip: { <<: *ip, url: "__GEO_PROXY__https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/private.mrs" }
+
+# 分流规则（参考 config/config.example.json 的 sing-box 分流策略）
+rules:
+  # 拒绝非国内 QUIC（443/UDP）与 DoT（853）
+  - AND,((DST-PORT,443),(NETWORK,UDP),(NOT,((RULE-SET,cn_domain)))),REJECT
+  - AND,((DST-PORT,443),(NETWORK,UDP),(NOT,((RULE-SET,cn_ip)))),REJECT
+  - DST-PORT,853,REJECT
+  # 私有域名 / 自定义直连列表
+  - RULE-SET,private_domain,DIRECT
+  - RULE-SET,mydirect,DIRECT
+  - DOMAIN-SUFFIX,ddyb.cc,DIRECT
+  - DOMAIN-SUFFIX,quark.cn,DIRECT
+  # Steam 下载 CDN 直连（商店/社区/登录等仍走游戏平台）
+  - DOMAIN-SUFFIX,steamcontent.com,DIRECT
+  - DOMAIN-SUFFIX,steampipe.akamaized.net,DIRECT
+  - DOMAIN-SUFFIX,steampipe-kr.akamaized.net,DIRECT
+  - DOMAIN-SUFFIX,steampipe-partner.akamaized.net,DIRECT
+  - DOMAIN-SUFFIX,steam.eca.qtlglb.com,DIRECT
+  - DOMAIN-SUFFIX,steam.naeu.qtlglb.com,DIRECT
+  - DOMAIN-SUFFIX,steam.ru.qtlglb.com,DIRECT
+  - DOMAIN-SUFFIX,edge.steam-dns.top.comcast.net,DIRECT
+  - RULE-SET,GameDownload,DIRECT
+  - RULE-SET,GamesCN,DIRECT
+  - RULE-SET,SteamCN,DIRECT
+  - RULE-SET,Steam,游戏平台
+  - RULE-SET,GamesNonCN,游戏平台
+  - RULE-SET,Epic,游戏平台
+  - RULE-SET,Origin,游戏平台
+  - RULE-SET,Sony,游戏平台
+  - RULE-SET,Nintendo,游戏平台
+  # AI / 媒体 / 服务分组
+  - RULE-SET,AI,AI节点
+  - RULE-SET,OpenAi,AI节点
+  - RULE-SET,Gemini,AI节点
+  - RULE-SET,YouTube,油管视频
+  - RULE-SET,google,谷歌服务
+  - RULE-SET,github,GitHub
+  - RULE-SET,OneDrive,微软云盘
+  - RULE-SET,MicrosoftCN,DIRECT
+  - RULE-SET,Microsoft,微软服务
+  - RULE-SET,AppleCN,DIRECT
+  - RULE-SET,Apple,苹果服务
+  - RULE-SET,Telegram,电报消息
+  # 国内域名直连，其余境外域名走代理
+  - RULE-SET,cn_domain,DIRECT
+  - RULE-SET,GeolocationNonCN,节点选择
+  # IP 规则
+  - RULE-SET,private_ip,DIRECT,no-resolve
+  - RULE-SET,Telegram_ip,电报消息,no-resolve
+  - RULE-SET,vpsip,DIRECT,no-resolve
+  - RULE-SET,cn_ip,DIRECT,no-resolve
+  - MATCH,漏网之鱼

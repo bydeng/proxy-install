@@ -1,0 +1,18 @@
+[Unit]
+Description=Mihomo (Clash.Meta) proxy service (proxy-install)
+Documentation=https://github.com/bydeng/proxy-install
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/local/libexec/mihomo-wait-wan
+ExecStart=/usr/local/bin/mihomo -d /etc/mihomo -f /etc/mihomo/config.yaml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=10
+LimitNOFILE=1048576
+LimitCORE=infinity
+
+[Install]
+WantedBy=multi-user.target

@@ -8,6 +8,8 @@
 const CTL = '/usr/libexec/singbox-ctl';
 const CONF = '/etc/singbox/config.json';
 const CAND = '/etc/singbox/config.json.candidate';
+const SERVICE = 'sing-box';
+const STYLE_ID = 'proxy-install-singbox-style';
 
 const callServiceList = rpc.declare({
 	object: 'service',
@@ -51,10 +53,24 @@ async function waitRunning(name, wanted, tries) {
 }
 
 function escapeHTML(s) {
-	return s.replace(/[&<>]/g, function(c) {
+	return String(s).replace(/[&<>]/g, function(c) {
 		return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c];
 	});
 }
+
+function span(cls, text) {
+	return '<span class="' + cls + '">' + escapeHTML(text) + '</span>';
+}
+
+function logIsError(line) {
+	return /\b(ERROR|FATAL|PANIC)\b/.test(line) || /level=(?:error|fatal|panic)\b/i.test(line);
+}
+
+function logIsWarn(line) {
+	return /\bWARN(?:ING)?\b/.test(line) || /level=warning\b/i.test(line);
+}
+
+/* ---------------- syntax highlighting ---------------- */
 
 function highlightJSONLine(line) {
 	const re = /"(?:\\.|[^"\\])*"|-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|\b(?:true|false|null)\b|[\[\]{},:]/g;
@@ -64,92 +80,332 @@ function highlightJSONLine(line) {
 		const tok = m[0];
 		let cls = '';
 		if (tok[0] === '"') {
-			cls = /^\s*:/.test(line.slice(re.lastIndex)) ? 'sb-p' : 'sb-s';
+			cls = /^\s*:/.test(line.slice(re.lastIndex)) ? 'pi-key' : 'pi-str';
 		} else if (tok === 'true' || tok === 'false' || tok === 'null') {
-			cls = 'sb-o';
+			cls = 'pi-lit';
 		} else if (/^-?\d/.test(tok)) {
-			cls = 'sb-n';
+			cls = 'pi-num';
 		} else if (/^[{}\[\],:]$/.test(tok)) {
-			cls = 'sb-b';
+			cls = 'pi-punc';
 		}
-		out += cls ? '<span class="' + cls + '">' + escapeHTML(tok) + '</span>' : escapeHTML(tok);
+		out += cls ? span(cls, tok) : escapeHTML(tok);
 		pos = re.lastIndex;
 	}
 	return out + escapeHTML(line.slice(pos));
 }
 
-function createEditor(text, onInput) {
-	const pre = E('pre', { 'aria-hidden': 'true' });
+function highlightText(text, lang) {
+	if (lang === 'yaml')
+		return String(text).split('\n').map(highlightYAMLLine).join('\n');
+	return String(text).split('\n').map(highlightJSONLine).join('\n');
+}
+
+/* Minimal YAML highlighter (single-line tokenizer; comments, keys, quoted/
+ * plain scalars, anchors/aliases, flow collections, numbers, booleans). */
+const YAML_BOOL = /^(?:true|false|null|yes|no|on|off|~)$/i;
+const YAML_NUM = /^[-+]?(?:0x[0-9a-fA-F]+|0o[0-7]+|\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)$/;
+
+function yamlCommentIndex(line) {
+	let single = false, dbl = false;
+	for (let i = 0; i < line.length; i++) {
+		const ch = line.charAt(i);
+		if (dbl) {
+			if (ch === '\\') { i++; continue; }
+			if (ch === '"') dbl = false;
+			continue;
+		}
+		if (single) {
+			if (ch === "'") {
+				if (line.charAt(i + 1) === "'") { i++; continue; }
+				single = false;
+			}
+			continue;
+		}
+		if (ch === '"') { dbl = true; continue; }
+		if (ch === "'") { single = true; continue; }
+		if (ch === '#' && (i === 0 || /\s/.test(line.charAt(i - 1))))
+			return i;
+	}
+	return -1;
+}
+
+function highlightYAMLFlow(text) {
+	const re = /"(?:\\.|[^"\\])*"|'(?:''|[^'])*'|&[A-Za-z0-9_.-]+|\*[A-Za-z0-9_.-]+|[-+]?\b\d+(?:\.\d+)?\b|\b(?:true|false|null|yes|no|on|off)\b|[\[\]{},]|[^\s\[\]{},]+/g;
+	let out = '', pos = 0, m;
+	while ((m = re.exec(text)) !== null) {
+		out += escapeHTML(text.slice(pos, m.index));
+		const tok = m[0];
+		let cls = 'pi-str';
+		if (tok.charAt(0) === '"' || tok.charAt(0) === "'") cls = 'pi-str';
+		else if (tok.charAt(0) === '&' || tok.charAt(0) === '*') cls = 'pi-anc';
+		else if (/^[\[\]{},]$/.test(tok)) cls = 'pi-punc';
+		else if (YAML_BOOL.test(tok)) cls = 'pi-lit';
+		else if (YAML_NUM.test(tok)) cls = 'pi-num';
+		else if (tok.charAt(tok.length - 1) === ':') cls = 'pi-key';
+		out += span(cls, tok);
+		pos = re.lastIndex;
+	}
+	return out + escapeHTML(text.slice(pos));
+}
+
+function highlightYAMLValue(text) {
+	const trimmed = text.trim();
+	if (!trimmed) return escapeHTML(text);
+	const lead = text.slice(0, text.indexOf(trimmed));
+	const rest = text.slice(text.indexOf(trimmed));
+	let cls = 'pi-str';
+	if (trimmed.charAt(0) === '"' || trimmed.charAt(0) === "'") cls = 'pi-str';
+	else if (/^[|>][-+0-9]*$/.test(trimmed)) cls = 'pi-lit';
+	else if (trimmed.charAt(0) === '{' || trimmed.charAt(0) === '[') return escapeHTML(lead) + highlightYAMLFlow(rest);
+	else if (trimmed.charAt(0) === '&' || trimmed.charAt(0) === '*') return escapeHTML(lead) + highlightYAMLFlow(rest);
+	else if (YAML_BOOL.test(trimmed)) cls = 'pi-lit';
+	else if (YAML_NUM.test(trimmed)) cls = 'pi-num';
+	return escapeHTML(lead) + span(cls, rest);
+}
+
+function highlightYAMLLine(line) {
+	const cidx = yamlCommentIndex(line);
+	const code = cidx >= 0 ? line.slice(0, cidx) : line;
+	const comment = cidx >= 0 ? line.slice(cidx) : '';
+	if (!code) return comment ? span('pi-com', comment) : '';
+	let out = '';
+	if (/^[ \t]*(?:---|\.\.\.)[ \t]*$/.test(code)) {
+		out = span('pi-punc', code);
+	} else {
+		const keyRe = /^([ \t]*(?:-[ \t]+)?)(?:"((?:\\.|[^"\\])*)"|'((?:''|[^'])*)'|([^#:@"'\n][^#:\n]*?))([ \t]*:)(?=[ \t]|$)/;
+		const km = keyRe.exec(code);
+		if (km) {
+			out += escapeHTML(km[1]);
+			const keyText = km[2] !== undefined ? '"' + km[2] + '"'
+				: (km[3] !== undefined ? "'" + km[3] + "'" : km[4]);
+			out += span('pi-key', keyText) + span('pi-punc', km[5]);
+			out += highlightYAMLValue(code.slice(km[0].length));
+		} else {
+			const lm = /^([ \t]*)(-[ \t]+)(.*)$/.exec(code);
+			if (lm) {
+				out += escapeHTML(lm[1]) + span('pi-punc', lm[2]) + highlightYAMLValue(lm[3]);
+			} else {
+				out += highlightYAMLValue(code);
+			}
+		}
+	}
+	if (comment) out += span('pi-com', comment);
+	return out;
+}
+
+/* ---------------- code editor ---------------- */
+
+function createEditor(text, lang, opts) {
+	opts = opts || {};
+	const gutter = E('pre', { 'class': 'pi-gutter', 'aria-hidden': 'true' });
+	const pre = E('pre', { 'class': 'pi-highlight', 'aria-hidden': 'true' });
 	const textarea = E('textarea', {
+		'class': 'pi-input',
 		'spellcheck': 'false',
 		'autocomplete': 'off',
-		'autocapitalize': 'off'
+		'autocapitalize': 'off',
+		'wrap': 'off'
 	});
+	const posEl = E('span', { 'class': 'pi-muted' }, '');
+	const statsEl = E('span', { 'class': 'pi-muted' }, '');
+	const fullButton = E('button', { 'class': 'btn cbi-button', 'type': 'button' }, '全屏');
+	const foot = E('div', { 'class': 'pi-editor-foot' }, [
+		E('span', {}, [ posEl, ' · ', statsEl ]),
+		fullButton
+	]);
+	const node = E('div', { 'class': 'pi-editor' }, [
+		E('div', { 'class': 'pi-editor-body' }, [
+			gutter,
+			E('div', { 'class': 'pi-editor-code' }, [ pre, textarea ])
+		]),
+		foot
+	]);
+
 	const syncScroll = function() {
 		pre.scrollTop = textarea.scrollTop;
 		pre.scrollLeft = textarea.scrollLeft;
+		gutter.scrollTop = textarea.scrollTop;
+	};
+	const updatePos = function() {
+		const val = textarea.value;
+		const start = textarea.selectionStart || 0;
+		const before = val.slice(0, start);
+		const line = before.split('\n').length;
+		const col = start - before.lastIndexOf('\n');
+		const lines = val.split('\n').length;
+		posEl.textContent = '行 ' + line + '，列 ' + col;
+		statsEl.textContent = lines + ' 行 · ' + val.length + ' 字符';
 	};
 	const paint = function() {
-		pre.innerHTML = textarea.value.split('\n').map(highlightJSONLine).join('\n') + '\n';
+		const val = textarea.value;
+		const lines = val.split('\n');
+		pre.innerHTML = highlightText(val, lang) + '\n';
+		let nums = '';
+		for (let i = 1; i <= lines.length; i++)
+			nums += (i > 1 ? '\n' : '') + i;
+		gutter.textContent = nums + '\n';
+		const width = String(lines.length).length;
+		gutter.style.minWidth = 'calc(' + (width + 1) + 'ch + 16px)';
 		syncScroll();
+		updatePos();
 	};
+	const fireInput = function() {
+		paint();
+		if (opts.onInput) opts.onInput();
+	};
+	const insertText = function(str) {
+		if (document.execCommand && document.execCommand('insertText', false, str)) {
+			paint();
+			if (opts.onInput) opts.onInput();
+			return;
+		}
+		textarea.setRangeText(str, textarea.selectionStart, textarea.selectionEnd, 'end');
+		fireInput();
+	};
+	const replaceRange = function(start, end, str, selStart, selEnd) {
+		textarea.setRangeText(str, start, end, 'preserve');
+		textarea.selectionStart = selStart;
+		textarea.selectionEnd = selEnd;
+		fireInput();
+	};
+
 	textarea.value = text;
-	new ResizeObserver(function() {
-		pre.style.fontSize = getComputedStyle(textarea).fontSize;
-	}).observe(textarea);
-	textarea.addEventListener('input', function() { paint(); onInput(); });
+	paint();
+	textarea.addEventListener('input', fireInput);
 	textarea.addEventListener('scroll', syncScroll);
+	textarea.addEventListener('click', updatePos);
+	textarea.addEventListener('keyup', updatePos);
+	textarea.addEventListener('select', updatePos);
 	textarea.addEventListener('focus', function() {
-		textarea.style.caretColor = getComputedStyle(pre).color;
+		textarea.style.caretColor = getComputedStyle(pre).color || getComputedStyle(document.body).color;
 	});
 	textarea.addEventListener('keydown', function(ev) {
-		if (ev.key !== 'Tab' || ev.shiftKey || ev.ctrlKey || ev.altKey || ev.metaKey)
+		const mod = ev.ctrlKey || ev.metaKey;
+		if (mod && !ev.altKey && (ev.key === 's' || ev.key === 'S')) {
+			ev.preventDefault();
+			if (opts.onSave) opts.onSave();
 			return;
-		ev.preventDefault();
-		if (!document.execCommand('insertText', false, '  ')) {
-			textarea.setRangeText('  ', textarea.selectionStart, textarea.selectionEnd, 'end');
-			paint();
-			onInput();
+		}
+		if (ev.key === 'Escape' && node.classList.contains('pi-editor-full')) {
+			ev.preventDefault();
+			setFullscreen(false);
+			return;
+		}
+		const val = textarea.value;
+		const start = textarea.selectionStart;
+		const end = textarea.selectionEnd;
+		if (ev.key === 'Tab' && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+			ev.preventDefault();
+			const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+			const multi = val.slice(start, end).indexOf('\n') >= 0;
+			if (!multi && !ev.shiftKey) {
+				insertText('  ');
+				return;
+			}
+			const blockEnd = val.indexOf('\n', end) === -1 ? val.length : val.indexOf('\n', end);
+			const block = val.slice(lineStart, blockEnd);
+			const lines = block.split('\n');
+			const changed = lines.map(function(l) {
+				if (ev.shiftKey) return l.replace(/^ {1,2}/, '');
+				return '  ' + l;
+			}).join('\n');
+			replaceRange(lineStart, blockEnd, changed,
+				Math.max(lineStart, start + (changed.length - block.length)),
+				Math.max(lineStart, end + (changed.length - block.length)));
+			return;
+		}
+		if (ev.key === 'Enter' && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+			ev.preventDefault();
+			const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+			const curLine = val.slice(lineStart, start);
+			let indent = (/^[ \t]*/.exec(curLine) || [ ''])[0];
+			const trimmed = curLine.trim();
+			if (/[{:\[]$/.test(trimmed)) indent += '  ';
+			insertText('\n' + indent);
 		}
 	});
-	paint();
+
+	let fullscreen = false;
+	const setFullscreen = function(on) {
+		fullscreen = !!on;
+		node.classList.toggle('pi-editor-full', fullscreen);
+		document.body.style.overflow = fullscreen ? 'hidden' : '';
+		fullButton.textContent = fullscreen ? '退出全屏' : '全屏';
+		paint();
+		setTimeout(function() { try { textarea.focus(); } catch (e) {} }, 30);
+	};
+	fullButton.addEventListener('click', function() { setFullscreen(!fullscreen); });
+
 	return {
-		node: E('div', { 'class': 'sb-editor' }, [ pre, textarea ]),
+		node: node,
 		textarea: textarea,
 		setText: function(value) {
 			if (textarea.value !== value) {
 				textarea.value = value;
 				paint();
+			} else {
+				updatePos();
 			}
-		}
+		},
+		focus: function() { try { textarea.focus(); } catch (e) {} }
 	};
 }
 
 const STYLE = `
-.sb-panes .right { margin: .5em 0; }
-body:has(.sb-panes) .cbi-page-actions { display: none !important; }
-.sb-editor { position: relative; height: 60vh; min-height: 300px; border: 1px solid rgba(128,128,128,.4); border-radius: 4px; overflow: hidden; }
-.sb-editor pre, .sb-editor textarea {
- position: absolute; top: 0; left: 0; width: 100%; height: 100%; margin: 0; padding: 8px; border: 0; box-sizing: border-box;
- font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; overflow: auto;
- background: transparent; letter-spacing: normal; word-spacing: normal;
- white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; scrollbar-gutter: stable;
+.pi-panes .right { margin: .5em 0; }
+body:has(.pi-panes) .cbi-page-actions { display: none !important; }
+.pi-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 .6em; }
+.pi-head h2 { margin: 0; }
+.pi-sub { opacity: .7; font-size: .92em; margin-top: 2px; }
+.pi-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: .9em; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); background: color-mix(in srgb, currentColor 5%, transparent); }
+.pi-badge .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.pi-badge .dot.pi-running, .pi-badge .dot.pi-stopped { background: currentColor; }
+.pi-badge.pi-running { color: color-mix(in srgb, #2e9e5b 68%, currentColor); border-color: color-mix(in srgb, #2e9e5b 40%, transparent); background: color-mix(in srgb, #2e9e5b 12%, transparent); }
+.pi-badge.pi-stopped { color: color-mix(in srgb, #d14d4d 68%, currentColor); border-color: color-mix(in srgb, #d14d4d 40%, transparent); background: color-mix(in srgb, #d14d4d 10%, transparent); }
+.pi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.pi-card { border: 1px solid color-mix(in srgb, currentColor 16%, transparent); border-radius: 8px; padding: 10px 12px; background: color-mix(in srgb, currentColor 3%, transparent); min-width: 0; }
+.pi-card .k { font-size: .82em; opacity: .65; margin-bottom: 3px; }
+.pi-card .v { font-size: 1em; word-break: break-word; line-height: 1.5; }
+.pi-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
+.pi-toolbar .group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pi-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pi-chip { display: inline-flex; align-items: center; padding: 1px 8px; margin: 2px 4px 2px 0; border-radius: 999px; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); background: color-mix(in srgb, currentColor 4%, transparent); font-size: .88em; }
+.pi-editor { border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 6px; overflow: hidden; background: color-mix(in srgb, currentColor 2%, transparent); }
+.pi-editor.pi-editor-full { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10000; border-radius: 0; background: var(--background-color, #fff); display: flex; flex-direction: column; }
+.pi-editor-body { position: relative; display: flex; height: 62vh; min-height: 300px; }
+.pi-editor.pi-editor-full .pi-editor-body { flex: 1 1 auto; height: auto; }
+.pi-gutter { flex: 0 0 auto; margin: 0; padding: 8px 6px 8px 8px; text-align: right; color: color-mix(in srgb, currentColor 42%, transparent); user-select: none; -webkit-user-select: none; overflow: hidden; border-right: 1px solid color-mix(in srgb, currentColor 14%, transparent); background: color-mix(in srgb, currentColor 4%, transparent); font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; box-sizing: border-box; min-width: 3em; }
+.pi-editor-code { position: relative; flex: 1 1 auto; min-width: 0; }
+.pi-editor-code pre, .pi-editor-code textarea {
+ position: absolute; top: 0; left: 0; width: 100%; height: 100%; margin: 0; padding: 8px 10px; border: 0; box-sizing: border-box;
+ font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2;
+ white-space: pre; overflow: auto; background: transparent; letter-spacing: normal; word-spacing: normal;
 }
-.sb-editor pre { pointer-events: none; overflow: hidden; color: inherit; }
-.sb-editor pre * { background: none; padding: 0; margin: 0; border: 0; font: inherit; }
-.sb-editor textarea { color: transparent; resize: none; outline: none; max-width: none; min-height: 0; }
-.sb-s, .sb-running { color: color-mix(in srgb, #2e9e5b 60%, currentColor); }
-.sb-o, .sb-stopped { color: color-mix(in srgb, #d14d4d 60%, currentColor); }
-.sb-n { color: color-mix(in srgb, #c4660a 60%, currentColor); }
-.sb-p { color: color-mix(in srgb, #3d7ed6 60%, currentColor); }
-.sb-b { color: color-mix(in srgb, #8a8a8a 50%, currentColor); }
-.sb-warn { color: color-mix(in srgb, var(--warn-color-high, var(--warning-heading-color, #c7841a)) 60%, currentColor); }
-.sb-error { color: color-mix(in srgb, var(--error-color-high, var(--danger, #d14d4d)) 60%, currentColor); }
-.sb-log { max-height: 50vh; min-height: 160px; overflow: auto; white-space: pre-wrap; word-break: break-all; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; margin: 0; }
-.sb-webui a { margin-right: .4em; }
-.sb-update-result .btn { padding: 2px 8px; margin-left: .5em; }
-.sb-muted { opacity: .75; }
-.sb-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.pi-highlight { pointer-events: none; overflow: hidden; color: inherit; scrollbar-width: none; }
+.pi-highlight::-webkit-scrollbar { display: none; }
+.pi-highlight * { background: none; padding: 0; margin: 0; border: 0; font: inherit; }
+.pi-input { color: transparent; resize: none; outline: none; max-width: none; min-height: 0; }
+.pi-editor-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 10px; border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent); font-size: .82em; background: color-mix(in srgb, currentColor 3%, transparent); }
+.pi-editor-foot .btn { padding: 1px 8px; font-size: .95em; }
+.pi-key { color: color-mix(in srgb, #3d7ed6 65%, currentColor); }
+.pi-str, .pi-running { color: color-mix(in srgb, #2e9e5b 60%, currentColor); }
+.pi-num { color: color-mix(in srgb, #c4660a 65%, currentColor); }
+.pi-lit, .pi-anc { color: color-mix(in srgb, #9a4fd0 65%, currentColor); }
+.pi-punc { color: color-mix(in srgb, #8a8a8a 60%, currentColor); }
+.pi-com { color: color-mix(in srgb, #8a8a8a 60%, currentColor); font-style: italic; }
+.pi-stopped { color: color-mix(in srgb, #d14d4d 60%, currentColor); }
+.pi-warn { color: color-mix(in srgb, var(--warn-color-high, var(--warning-heading-color, #c7841a)) 60%, currentColor); }
+.pi-error { color: color-mix(in srgb, var(--error-color-high, var(--danger, #d14d4d)) 60%, currentColor); }
+.pi-log { max-height: 55vh; min-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-all; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; margin: 0; padding: 8px 10px; border: 1px solid color-mix(in srgb, currentColor 16%, transparent); border-radius: 6px; background: color-mix(in srgb, currentColor 2%, transparent); }
+.pi-webui { display: flex; flex-wrap: wrap; gap: 6px; }
+.pi-update-result .btn { padding: 2px 8px; margin-left: .5em; }
+.pi-muted { opacity: .75; }
+.pi-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.pi-select { width: auto; min-width: 7em; }
+@media (max-width: 600px) {
+ .pi-editor-body { height: 55vh; }
+ .pi-head { align-items: flex-start; }
+}
 `;
 
 function linkButton(url, label) {
@@ -195,6 +451,17 @@ function webInterfaces(cfg) {
 	return out;
 }
 
+function configSummary(cfg) {
+	if (!cfg || typeof cfg !== 'object') return '';
+	const parts = [];
+	if (Array.isArray(cfg.outbounds)) parts.push('出站 ' + cfg.outbounds.length);
+	if (cfg.route && Array.isArray(cfg.route.rules)) parts.push('路由规则 ' + cfg.route.rules.length);
+	if (cfg.route && Array.isArray(cfg.route.rule_set)) parts.push('规则集 ' + cfg.route.rule_set.length);
+	if (cfg.dns && Array.isArray(cfg.dns.rules)) parts.push('DNS 规则 ' + cfg.dns.rules.length);
+	if (Array.isArray(cfg.providers)) parts.push('订阅 ' + cfg.providers.length);
+	return parts.join(' · ');
+}
+
 return view.extend({
 	load: async function() {
 		let configText = '', version = '', boot = false, error = null;
@@ -219,25 +486,34 @@ return view.extend({
 
 	render: function(data) {
 		const self = this;
-		if (!document.getElementById('sing-box-ui-style')) {
-			const style = E('style', { 'id': 'sing-box-ui-style' }, STYLE);
+		if (!document.getElementById(STYLE_ID)) {
+			const style = E('style', { 'id': STYLE_ID }, STYLE);
 			document.head.appendChild(style);
 		}
 		this.configText = data.configText || '';
 		this.dirty = false;
 		this.currentConfig = null;
 		try { this.currentConfig = JSON.parse(this.configText); } catch (e) {}
+		this.logLines = [];
+		this.logFilter = 'all';
 
-		this.statusEl = E('span', { 'id': 'sing-box-status' }, E('em', {}, '检测中…'));
+		this.statusText = E('span', {}, E('em', {}, '检测中…'));
+		this.badgeText = E('span', {}, E('em', {}, '检测中…'));
+		this.badge = E('span', { 'class': 'pi-badge' }, [
+			E('span', { 'class': 'dot' }), this.badgeText
+		]);
 		this.toggleButton = E('button', { 'class': 'btn cbi-button', 'type': 'button' }, '检测中…');
 		this.restartButton = E('button', { 'class': 'btn cbi-button cbi-button-neutral', 'type': 'button', 'style': 'display:none' }, '重启');
+		this.reloadButton = E('button', { 'class': 'btn cbi-button cbi-button-neutral', 'type': 'button', 'style': 'display:none' }, '重载配置');
 		this.toggleButton.disabled = true;
 		this.restartButton.disabled = true;
+		this.reloadButton.disabled = true;
 		this.toggleButton.addEventListener('click', function() {
 			const running = self.isRunningNow;
 			self.handleServiceAction(running ? 'stop' : 'start');
 		});
 		this.restartButton.addEventListener('click', function() { self.handleServiceAction('restart'); });
+		this.reloadButton.addEventListener('click', function() { self.handleServiceAction('reload'); });
 
 		function valueRow(label, content) {
 			return E('div', { 'class': 'cbi-value' }, [
@@ -248,29 +524,46 @@ return view.extend({
 
 		this.versionEl = E('span', {}, data.version || '未知');
 		this.updateButton = E('button', { 'class': 'btn cbi-button', 'type': 'button' }, '检查更新');
-		this.updateResult = E('span', { 'class': 'sb-update-result sb-muted' }, '点击检查 GitHub 上的最新版本');
+		this.updateResult = E('span', { 'class': 'pi-update-result pi-muted' }, '点击检查 GitHub 上的最新版本');
 		this.updateButton.addEventListener('click', function() { self.handleUpdateCheck(); });
 		this.addSubButton = E('button', { 'class': 'btn cbi-button cbi-button-action', 'type': 'button' }, '添加订阅');
 		this.deleteSubButton = E('button', { 'class': 'btn cbi-button cbi-button-negative', 'type': 'button' }, '删除订阅');
 		this.providersEl = E('span', {});
 		this.addSubButton.addEventListener('click', function() { self.openAddSubscription(); });
 		this.deleteSubButton.addEventListener('click', function() { self.openDeleteProvider(); });
-		this.webUiBox = E('div', { 'class': 'sb-webui' });
+		this.webUiBox = E('div', { 'class': 'pi-webui' });
 		this.bootCheck = E('input', { 'type': 'checkbox' });
 		this.bootCheck.checked = !!data.boot;
 		this.bootCheck.addEventListener('change', function() { self.handleBootChange(); });
 		this.bootLabel = E('span', {}, '开机自动启动');
+		this.summaryEl = E('span', { 'class': 'pi-muted' }, '—');
+
+		const cards = E('div', { 'class': 'pi-grid' }, [
+			E('div', { 'class': 'pi-card' }, [
+				E('div', { 'class': 'k' }, '运行状态'),
+				E('div', { 'class': 'v' }, this.statusText)
+			]),
+			E('div', { 'class': 'pi-card' }, [
+				E('div', { 'class': 'k' }, '版本'),
+				E('div', { 'class': 'v' }, this.versionEl)
+			]),
+			E('div', { 'class': 'pi-card' }, [
+				E('div', { 'class': 'k' }, '二进制'),
+				E('div', { 'class': 'v pi-code' }, '/usr/local/bin/sing-box')
+			]),
+			E('div', { 'class': 'pi-card' }, [
+				E('div', { 'class': 'k' }, '配置'),
+				E('div', { 'class': 'v pi-code' }, CONF)
+			])
+		]);
 
 		const statusPane = E('div', { 'class': 'cbi-section' }, [
-			E('p', { 'class': 'cbi-section-descr' }, 'sing-box 服务状态与控制。'),
-			valueRow('运行状态', this.statusEl),
-			valueRow('操作', [
-				this.toggleButton, ' ', this.restartButton
+			E('div', { 'class': 'pi-toolbar' }, [
+				E('div', { 'class': 'pi-actions' }, [ this.toggleButton, this.restartButton, this.reloadButton ]),
+				E('span', { 'class': 'pi-muted' }, [ '配置概览：', this.summaryEl ])
 			]),
-			valueRow('版本', this.versionEl),
+			cards,
 			valueRow('软件更新', [ this.updateButton, ' ', this.updateResult ]),
-			valueRow('二进制', E('span', { 'class': 'sb-code' }, '/usr/local/bin/sing-box')),
-			valueRow('配置', E('span', { 'class': 'sb-code' }, CONF)),
 			valueRow('订阅 providers', [ this.addSubButton, ' ', this.deleteSubButton, ' ', this.providersEl ]),
 			valueRow('启动', E('label', {}, [ this.bootCheck, ' ', this.bootLabel ])),
 			valueRow('Web 界面', this.webUiBox)
@@ -282,9 +575,12 @@ return view.extend({
 		self.updateProvidersInfo(self.currentConfig);
 
 		// Configuration editor.
-		this.editor = createEditor(this.configText, function() {
-			self.dirty = true;
-			self.updateEditorButtons();
+		this.editor = createEditor(this.configText, 'json', {
+			onInput: function() {
+				self.dirty = true;
+				self.updateEditorButtons();
+			},
+			onSave: function() { self.handleSave(); }
 		});
 		this.fileTabLink = E('a', {}, 'config.json');
 		this.editorBox = E('div', {}, this.editor.node);
@@ -296,35 +592,55 @@ return view.extend({
 
 		const configPane = E('div', { 'class': 'cbi-section' }, [
 			E('p', { 'class': 'cbi-section-descr' },
-				'直接编辑 sing-box 的 config.json。保存前会执行 sing-box check；校验通过才会替换配置并触发热加载，失败则保留原配置并显示错误。'),
-			E('ul', { 'class': 'cbi-tabmenu' }, E('li', { 'class': 'cbi-tab' }, this.fileTabLink)),
-			this.editorBox,
-			E('div', { 'class': 'right' }, [ this.readButton, ' ', this.saveButton ])
+				'直接编辑 sing-box 的 config.json（JSON 语法高亮、行号；Ctrl+S 保存）。保存前会执行 sing-box check；校验通过才会替换配置并触发热加载，失败则保留原配置并显示错误。'),
+			E('div', { 'class': 'pi-toolbar' }, [
+				E('ul', { 'class': 'cbi-tabmenu', 'style': 'margin:0' }, E('li', { 'class': 'cbi-tab' }, this.fileTabLink)),
+				E('div', { 'class': 'group' }, [ this.readButton, ' ', this.saveButton ])
+			]),
+			this.editorBox
 		]);
 
 		// Log pane.
-		this.logBox = E('pre', { 'class': 'sb-log' }, '加载中…');
-		this.logStatusEl = E('span', { 'class': 'sb-muted' }, '');
+		this.logBox = E('pre', { 'class': 'pi-log' }, '加载中…');
+		this.logStatusEl = E('span', { 'class': 'pi-muted' }, '');
+		const filterSelect = E('select', { 'class': 'cbi-input-select pi-select' }, [
+			E('option', { 'value': 'all' }, '全部日志'),
+			E('option', { 'value': 'warn' }, '警告与错误'),
+			E('option', { 'value': 'error' }, '仅错误')
+		]);
+		filterSelect.addEventListener('change', function() {
+			self.logFilter = filterSelect.value;
+			self.renderLogs();
+		});
+		const autoScroll = E('input', { 'type': 'checkbox' });
+		autoScroll.checked = true;
 		const logPane = E('div', { 'data-tab': 'log', 'data-tab-title': '服务日志' }, [
 			E('div', { 'class': 'cbi-section' }, [
-				E('div', { 'class': 'right' }, E('button', {
-					'class': 'btn cbi-button',
-					'type': 'button',
-					'click': function() { self.updateLog(true); }
-				}, '刷新')),
-				this.logStatusEl,
+				E('div', { 'class': 'pi-toolbar' }, [
+					E('div', { 'class': 'group' }, [
+						E('button', {
+							'class': 'btn cbi-button',
+							'type': 'button',
+							'click': function() { self.updateLog(true); }
+						}, '刷新'),
+						' ', filterSelect,
+						' ', E('label', {}, [ autoScroll, ' 自动滚动' ])
+					]),
+					this.logStatusEl
+				]),
 				this.logBox
 			])
 		]);
+		this.autoScroll = autoScroll;
 
-		const panes = E('div', { 'class': 'sb-panes' }, [
+		const panes = E('div', { 'class': 'pi-panes' }, [
 			E('div', { 'data-tab': 'status', 'data-tab-title': '运行状态' }, statusPane),
-			E('div', { 'data-tab': 'config', 'data-tab-title': '配置' }, configPane),
+			E('div', { 'data-tab': 'config', 'data-tab-title': '配置编辑' }, configPane),
 			logPane
 		]);
 
 		logPane.addEventListener('cbi-tab-active', function() {
-			self.updateLog(true).then(function() { self.logBox.scrollTop = self.logBox.scrollHeight; });
+			self.updateLog(true).then(function() { self.autoScrollNow(); });
 		});
 
 		poll.add(function() {
@@ -334,10 +650,22 @@ return view.extend({
 			return Promise.all(tasks);
 		}, 5);
 
-		const page = E('div', {}, [ E('h2', { 'name': 'content' }, 'sing-box'), panes ]);
+		const head = E('div', { 'class': 'pi-head' }, [
+			E('div', {}, [
+				E('h2', { 'name': 'content' }, 'sing-box'),
+				E('div', { 'class': 'pi-sub' }, 'TUN 透明代理 · 配置与服务管理')
+			]),
+			this.badge
+		]);
+		const page = E('div', {}, [ head, panes ]);
 		ui.tabs.initTabGroup(panes.childNodes);
 		self.updateStatus();
 		return page;
+	},
+
+	autoScrollNow: function() {
+		if (this.autoScroll && this.autoScroll.checked)
+			this.logBox.scrollTop = this.logBox.scrollHeight;
 	},
 
 	updateWebUi: function(cfg) {
@@ -354,18 +682,26 @@ return view.extend({
 			nodes.push(E('span', { 'class': 'cbi-value-description' },
 				'当前配置未启用 Dashboard / Clash API。修改配置并重新加载后此处会自动更新。'));
 		this.webUiBox.replaceChildren.apply(this.webUiBox, nodes);
+		if (this.summaryEl) {
+			const summary = configSummary(cfg);
+			this.summaryEl.textContent = summary || '配置无法解析';
+		}
 	},
 
 	updateProvidersInfo: function(cfg) {
 		const providers = (cfg && Array.isArray(cfg.providers)) ? cfg.providers : [];
 		if (!providers.length) {
-			this.providersEl.replaceChildren(E('span', { 'class': 'sb-muted' }, '未配置 providers'));
+			this.providersEl.replaceChildren(E('span', { 'class': 'pi-muted' }, '未配置 providers'));
 			this.deleteSubButton.disabled = true;
 			return;
 		}
 		this.deleteSubButton.disabled = false;
-		const names = providers.map(function(p) { return (p && p.tag) ? p.tag : '(未命名)'; });
-		this.providersEl.replaceChildren(E('span', {}, '已配置 ' + providers.length + ' 个：' + names.join('、')));
+		const chips = providers.map(function(p) {
+			const name = (p && p.tag) ? p.tag : '(未命名)';
+			return E('span', { 'class': 'pi-chip' }, name);
+		});
+		this.providersEl.replaceChildren.apply(this.providersEl,
+			[ E('span', { 'class': 'pi-muted' }, '已配置 ' + providers.length + ' 个：'), ' ' ].concat(chips));
 	},
 
 	openAddSubscription: async function() {
@@ -434,7 +770,7 @@ return view.extend({
 		ui.showModal('添加订阅（providers）', [
 			E('p', { 'class': 'cbi-section-descr' },
 				'新增一个 reF1nd sing-box 远程订阅 provider；现有 providers 会保留。节点由 sing-box 自动拉取并按更新间隔刷新。'),
-			E('div', { 'class': 'sb-sub-form' }, [
+			E('div', { 'class': 'pi-sub-form' }, [
 				E('div', { 'class': 'cbi-value' }, [
 					E('label', { 'class': 'cbi-value-title' }, '标签 tag'),
 					E('div', { 'class': 'cbi-value-field' }, tagInput)
@@ -544,13 +880,13 @@ return view.extend({
 			this.updateProvidersInfo(cfg);
 			ui.hideModal();
 			notify('订阅 “' + tag + '” 已添加到 providers。', 'info');
-			const state = await serviceState('sing-box');
+			const state = await serviceState(SERVICE);
 			if (!state.running) {
 				notify('配置已保存。sing-box 当前未运行，启动后会拉取新订阅。', 'info');
 				return;
 			}
 			try {
-				await callInitAction('sing-box', 'reload');
+				await callInitAction(SERVICE, 'reload');
 				notify('sing-box 已热加载；新订阅节点会在后台拉取，稍后可在面板或日志查看。', 'info');
 			} catch (e) {
 				ui.addNotification(null, E('p', '订阅已写入，但热加载失败：' + (e.message || e)), 'warning');
@@ -604,9 +940,9 @@ return view.extend({
 			}, '删除');
 			deleteButton.addEventListener('click', function() { self.handleDeleteProvider(tag); });
 			return E('div', { 'class': 'cbi-value' }, [
-				E('label', { 'class': 'cbi-value-title sb-code' }, tag),
+				E('label', { 'class': 'cbi-value-title pi-code' }, tag),
 				E('div', { 'class': 'cbi-value-field' }, [
-					E('span', { 'class': 'sb-muted' }, meta.join(' · ')),
+					E('span', { 'class': 'pi-muted' }, meta.join(' · ')),
 					' ',
 					deleteButton
 				])
@@ -617,7 +953,7 @@ return view.extend({
 				? '选择要从 providers 中删除的订阅。删除会同时移除所有策略组中的该 provider 引用，并清理其缓存文件。'
 				: '至少需要保留一个 provider；当前只有一个订阅，不能从 LuCI 删除。')
 		];
-		children.push(E('div', { 'class': 'sb-provider-list' }, rows));
+		children.push(E('div', { 'class': 'pi-provider-list' }, rows));
 		if (canDelete) {
 			children.push(E('p', { 'class': 'cbi-value-description' },
 				'删除会立即写入配置并热加载 sing-box，该 provider 的节点将从各策略组中消失。'));
@@ -701,11 +1037,11 @@ return view.extend({
 			ui.hideModal();
 			notify('订阅 “' + tag + '” 已从 providers 移除。', 'info');
 
-			const state = await serviceState('sing-box');
+			const state = await serviceState(SERVICE);
 			let reloadOk = true;
 			if (state.running) {
 				try {
-					await callInitAction('sing-box', 'reload');
+					await callInitAction(SERVICE, 'reload');
 					await new Promise(function(resolve) { setTimeout(resolve, 1500); });
 				} catch (e) {
 					reloadOk = false;
@@ -733,27 +1069,34 @@ return view.extend({
 
 	updateStatus: async function() {
 		let state = { running: false, pid: null };
-		try { state = await serviceState('sing-box'); } catch (e) {}
+		try { state = await serviceState(SERVICE); } catch (e) {}
 		this.isRunningNow = state.running;
 		if (state.running) {
-			this.statusEl.replaceChildren(E('em', { 'class': 'sb-running' },
-				'运行中' + (state.pid ? '（PID ' + state.pid + '）' : '')));
+			const running = E('em', { 'class': 'pi-running' },
+				'运行中' + (state.pid ? '（PID ' + state.pid + '）' : ''));
+			this.statusText.replaceChildren(running.cloneNode(true));
+			this.badgeText.replaceChildren(running);
+			this.badge.className = 'pi-badge pi-running';
 		} else {
-			this.statusEl.replaceChildren(E('em', { 'class': 'sb-stopped' }, '未运行'));
+			this.statusText.replaceChildren(E('em', { 'class': 'pi-stopped' }, '未运行'));
+			this.badgeText.replaceChildren(E('em', { 'class': 'pi-stopped' }, '未运行'));
+			this.badge.className = 'pi-badge pi-stopped';
 		}
 		const toggle = this.toggleButton;
 		toggle.disabled = false;
 		toggle.textContent = state.running ? '停止' : '启动';
 		toggle.className = 'btn cbi-button ' + (state.running ? 'cbi-button-negative' : 'cbi-button-action');
 		this.restartButton.style.display = state.running ? '' : 'none';
-		this.restartButton.disabled = false;
+		this.restartButton.disabled = !state.running;
+		this.reloadButton.style.display = state.running ? '' : 'none';
+		this.reloadButton.disabled = !state.running;
 	},
 
 	handleUpdateCheck: async function() {
 		const button = this.updateButton, resultEl = this.updateResult;
 		button.disabled = true;
 		button.textContent = '检查中…';
-		resultEl.className = 'sb-update-result sb-muted';
+		resultEl.className = 'pi-update-result pi-muted';
 		resultEl.textContent = '正在查询 GitHub 最新版本…';
 		try {
 			const res = await fs.exec(CTL, [ 'update-check' ]);
@@ -767,18 +1110,18 @@ return view.extend({
 			if (!info.latest) throw new Error('未能解析最新版本信息');
 			const nodes = [];
 			if (info.available === '1') {
-				nodes.push(E('em', { 'class': 'sb-warn' },
+				nodes.push(E('em', { 'class': 'pi-warn' },
 					'发现新版本 ' + info.latest + '（当前 ' + info.current + '）'));
 				if (info.url) nodes.push(linkButton(info.url, '查看发布'));
 			} else {
-				nodes.push(E('em', { 'class': 'sb-running' },
+				nodes.push(E('em', { 'class': 'pi-running' },
 					'已是最新版本（' + info.current + '）'));
 			}
-			resultEl.className = 'sb-update-result';
+			resultEl.className = 'pi-update-result';
 			resultEl.replaceChildren.apply(resultEl, nodes);
 			button.textContent = '重新检查';
 		} catch (e) {
-			resultEl.className = 'sb-update-result sb-error';
+			resultEl.className = 'pi-update-result pi-error';
 			resultEl.textContent = '检查失败：' + (e.message || e);
 			button.textContent = '检查更新';
 			ui.addNotification(null, E('p', '检查更新失败：' + (e.message || e)), 'error');
@@ -794,6 +1137,10 @@ return view.extend({
 
 	handleServiceAction: function(action) {
 		const self = this;
+		if (action === 'reload') {
+			this.runServiceAction('reload');
+			return;
+		}
 		const question = {
 			stop: '停止服务会中断当前代理连接，继续吗？',
 			restart: '重启服务会中断当前连接数秒，继续吗？'
@@ -820,14 +1167,19 @@ return view.extend({
 		ui.hideModal();
 		this.toggleButton.disabled = true;
 		this.restartButton.disabled = true;
+		this.reloadButton.disabled = true;
 		try {
-			await callInitAction('sing-box', action);
-			const wanted = action !== 'stop';
-			const ok = await waitRunning('sing-box', wanted, 20);
-			if (ok) {
-				notify({ start: 'sing-box 已启动', stop: 'sing-box 已停止', restart: 'sing-box 已重启' }[action] || '操作完成', 'info');
+			await callInitAction(SERVICE, action);
+			if (action === 'reload') {
+				notify('已向 sing-box 发送热加载信号。', 'info');
 			} else {
-				notify(wanted ? 'sing-box 未启动，请查看服务日志。' : 'sing-box 未停止。', 'warning');
+				const wanted = action !== 'stop';
+				const ok = await waitRunning(SERVICE, wanted, 20);
+				if (ok) {
+					notify({ start: 'sing-box 已启动', stop: 'sing-box 已停止', restart: 'sing-box 已重启' }[action] || '操作完成', 'info');
+				} else {
+					notify(wanted ? 'sing-box 未启动，请查看服务日志。' : 'sing-box 未停止。', 'warning');
+				}
 			}
 		} catch (e) {
 			ui.addNotification(null, E('p', '服务操作失败：' + (e.message || e)), 'error');
@@ -887,7 +1239,7 @@ return view.extend({
 			if (!result || result.code !== 0) {
 				const output = [ (result && result.stderr) || '', (result && result.stdout) || '' ].join('\n').trim();
 				ui.addNotification('配置校验失败，未替换当前配置',
-					E('pre', { 'class': 'sb-log' }, output || 'sing-box check 未通过'), 'error');
+					E('pre', { 'class': 'pi-log' }, output || 'sing-box check 未通过'), 'error');
 				return;
 			}
 			this.configText = text;
@@ -896,14 +1248,14 @@ return view.extend({
 			try { this.currentConfig = JSON.parse(text); } catch (e) {}
 			this.updateWebUi(this.currentConfig);
 			this.updateProvidersInfo(this.currentConfig);
-			const state = await serviceState('sing-box');
+			const state = await serviceState(SERVICE);
 			if (!state.running) {
 				notify('配置已保存。sing-box 当前未运行。', 'info');
 				return;
 			}
 			ui.addTimeLimitedNotification(null, E('p', '配置已保存，正在热加载 sing-box…'), 5000, 'info');
 			try {
-				await callInitAction('sing-box', 'reload');
+				await callInitAction(SERVICE, 'reload');
 			} catch (e) {
 				ui.addNotification(null, E('p', '配置已保存，但热加载失败：' + (e.message || e)), 'warning');
 			}
@@ -925,20 +1277,31 @@ return view.extend({
 					continue;
 				lines.push(msg.replace(/\x1b\[[0-9;]*m/g, '').replace(/\r/g, ''));
 			}
-			const tail = lines.slice(-500);
-			this.logBox.replaceChildren();
-			for (const line of tail) {
-				let cls = '';
-				if (/\b(ERROR|FATAL|PANIC)\b/.test(line)) cls = 'sb-error';
-				else if (/\bWARN\b/.test(line)) cls = 'sb-warn';
-				this.logBox.appendChild(E('span', cls ? { 'class': cls } : {}, line + '\n'));
-			}
-			if (!tail.length)
-				this.logBox.appendChild(E('span', { 'class': 'sb-muted' }, '暂无 sing-box 日志'));
-			this.logStatusEl.textContent = '最近 ' + tail.length + ' 条（每 5 秒刷新）';
-			if (scroll) this.logBox.scrollTop = this.logBox.scrollHeight;
+			this.logLines = lines.slice(-500);
+			this.logStatusEl.textContent = '最近 ' + this.logLines.length + ' 条（每 5 秒刷新）';
+			this.renderLogs(scroll);
+			if (scroll) this.autoScrollNow();
 		} catch (e) {
-			this.logBox.replaceChildren(E('span', { 'class': 'sb-error' }, '读取日志失败：' + (e.message || e)));
+			this.logBox.replaceChildren(E('span', { 'class': 'pi-error' }, '读取日志失败：' + (e.message || e)));
 		}
+	},
+
+	renderLogs: function() {
+		const filter = this.logFilter || 'all';
+		const lines = this.logLines.filter(function(line) {
+			if (filter === 'error') return logIsError(line);
+			if (filter === 'warn') return logIsError(line) || logIsWarn(line);
+			return true;
+		});
+		const box = this.logBox;
+		box.replaceChildren();
+		for (const line of lines) {
+			let cls = '';
+			if (logIsError(line)) cls = 'pi-error';
+			else if (logIsWarn(line)) cls = 'pi-warn';
+			box.appendChild(E('span', cls ? { 'class': cls } : {}, line + '\n'));
+		}
+		if (!lines.length)
+			box.appendChild(E('span', { 'class': 'pi-muted' }, '暂无 sing-box 日志'));
 	}
 });
