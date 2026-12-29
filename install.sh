@@ -354,8 +354,10 @@ bootstrap_if_needed() {
 		rm -rf "$tmp"
 		die "解压 proxy-install 资源失败"
 	fi
-	local top
-	top=$(tar -tzf "$tmp/repo.tar.gz" 2>/dev/null | head -n 1 | cut -d/ -f1)
+	local top="" d
+	for d in "$tmp"/*; do
+		if [ -d "$d" ]; then top=${d##*/}; break; fi
+	done
 	[ -n "$top" ] && [ -f "$tmp/$top/install.sh" ] || { rm -rf "$tmp"; die "资源包结构异常"; }
 	say "资源准备完成，启动安装/更新流程..."
 	if [ $# -gt 0 ]; then
@@ -3567,7 +3569,8 @@ do_mihomo_template_update() {
 	sh "$updater" manifest "$new_tpl" "$geo_prefix" > "$desired" || die "无法从新模板生成规则清单"
 	[ -s "$desired" ] || die "新模板规则清单为空"
 	awk -F "$(printf '\t')" '
-		NF != 5 || $1 == "" || $1 ~ /[^A-Za-z0-9_.-]/ || $5 == "" || $5 ~ /[\/.]/ { bad = 1 }
+		NF != 5 || $1 == "" || $1 ~ /[^A-Za-z0-9_.-]/ || $1 ~ /\.\./ { bad = 1 }
+		$5 == "" || $5 !~ /^[A-Za-z0-9_.-]+$/ || $5 ~ /^\./ || $5 ~ /\.\./ { bad = 1 }
 		{ if (seen[$1]++) bad = 1 }
 		END { exit bad ? 1 : 0 }
 	' "$desired" || die "新模板规则清单格式无效或存在重复标签"
