@@ -138,6 +138,8 @@ sh /tmp/proxy-install.sh
 
 ### 更新脚本
 
+从旧版本升级：如果已安装脚本早于 `update-script` 或 `pi` 快捷参数，旧的 `pi` 无法识别 `pi update`，需先手动下载最新 `install.sh` 并执行一次 `sh /tmp/proxy-install.sh update-script` 更新已安装副本和 `pi` 包装器；直接运行 `sh /tmp/proxy-install.sh` 只会启动下载的临时脚本，不会更新已安装副本。
+
 `sh install.sh update-script`（别名 `self-update`，或主菜单 `5` / `pi update`）会从仓库下载最新 `install.sh`，经来源与 `sh -n` 语法校验后，备份并原子替换 `/usr/libexec/proxy-install/install.sh`，同时刷新 `pi` 快捷命令；已是最新版本时不重复写入。新脚本在下次运行 `pi` 或重新执行脚本时生效，支持已选 GitHub 加速代理与镜像回退。
 
 ## 非交互模式

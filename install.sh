@@ -4599,17 +4599,20 @@ do_update_subscription() {
 
 do_update_script() {
 	[ -z "$CONFIG_PACKAGE" ] || die "update-script 模式不接受 --config"
-	local installed="$PI_LAUNCHER_SCRIPT" tmp same=0
+	local installed="$PI_LAUNCHER_SCRIPT" tmp same=0 url
 	prepare_workdir
 	tmp="$WORK_DIR/install.sh.latest"
+	url="${REPO_URL_INSTALL}?t=$(date +%s)"
 	say "更新脚本：从 ${REPO_SLUG}（${REPO_BRANCH}）下载最新 install.sh..."
-	if ! fetch_with_mirror "$REPO_URL_INSTALL" "$tmp" "最新 install.sh" 60 1; then
+	if ! fetch_with_mirror "$url" "$tmp" "最新 install.sh" 60 0; then
 		die "更新脚本失败：无法下载最新 install.sh（检查网络或 GitHub 加速代理）"
 	fi
 	[ -s "$tmp" ] || die "更新脚本失败：下载内容为空"
 	grep -q '^# proxy-install installer' "$tmp" || die "更新脚本失败：下载内容不是 proxy-install 的 install.sh"
 	grep -q '^parse_args()' "$tmp" || die "更新脚本失败：下载内容不是完整的 install.sh"
 	grep -q '^require_root()' "$tmp" || die "更新脚本失败：下载内容不是完整的 install.sh"
+	grep -q 'update-script) do_update_script' "$tmp" || die "更新脚本失败：下载内容缺少 update-script 模式（可能是旧缓存或代理返回旧版本）"
+	grep -q 'update-config) do_update_config' "$tmp" || die "更新脚本失败：下载内容过旧（缺少 update-config 模式）"
 	sh -n "$tmp" >/dev/null 2>&1 || die "更新脚本失败：下载的 install.sh 语法校验未通过（可能下载不完整）"
 
 	if [ -f "$installed" ] && command -v cmp >/dev/null 2>&1 && cmp -s "$tmp" "$installed"; then same=1; fi
