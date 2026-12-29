@@ -58,7 +58,7 @@ behavior. It then uses exactly four H2 sections in this order.
 - [sing-box full install and updates](./singbox-full-install.md) covers `full`, `yacd`, `yacd-update`, and `rules`; Linux root target only.
 - [Subscription management](./subscriptions.md) covers `sub-add` and `sub-del`; Linux root target only.
 - [Engine switch and honk](./engine-switch-honk.md) covers `honk`, `switch-honk`, `switch-singbox`, and the interactive engine menu; Linux root target only.
-- [mihomo install, dashboard, rules, and template update](./mihomo.md) covers `mihomo`, `mihomo-rules`, `mihomo-template-update`, `switch-mihomo`, API password, dashboard selection, config preservation, and local rule caching; Linux root target only.
+- [mihomo install, dashboard, rules, subscriptions, and template update](./mihomo.md) covers `mihomo`, `mihomo-rules`, `mihomo-template-update`, `mihomo-sub-add`, `mihomo-sub-del`, `switch-mihomo`, API password, dashboard selection, config preservation, and local rule caching; Linux root target only.
 - [GitHub proxy, rules, and template update](./github-proxy-rules-template.md) covers `proxy`, manual rule updates, and `template-update`; Linux root target only.
 - [`pi` shortcut and installed installer copy](./pi-shortcut.md) covers the post-install `pi` launcher, its installed copy, argument forwarding, and TTY guard; Linux root target only.
 - [Update installer script](./update-script.md) covers `update-script` / `self-update` / menu `5`: download, validation, atomic replacement and `pi` refresh; Linux root target only.

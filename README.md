@@ -105,6 +105,8 @@ sh /tmp/proxy-install.sh
 | `4` | 手动更新规则集（下载校验后原子替换本地规则缓存，不设定时任务） |
 | `5` | 更新配置模板（保留订阅、API 密码和自定义策略组/规则） |
 | `6` | 添加 / 选择 GitHub 加速代理 |
+| `7` | 添加订阅（新增 `proxy-provider`，策略组自动包含新节点） |
+| `8` | 删除订阅（移除 `proxy-provider`，至少保留一个） |
 | `0` / `q` | 返回主菜单 |
 
 ### 快捷命令 `pi`
@@ -137,13 +139,15 @@ sh install.sh honk            # 安装/更新并激活 honk
 sh install.sh mihomo          # 安装/更新并激活 mihomo
 sh install.sh mihomo-rules    # 手动更新 mihomo 规则集缓存
 sh install.sh mihomo-template-update # 用新模板更新 mihomo 策略组/规则
+sh install.sh mihomo-sub-add  # 添加 mihomo 订阅 provider
+sh install.sh mihomo-sub-del  # 删除 mihomo 订阅 provider
 sh install.sh switch-honk     # 切换为 honk
 sh install.sh switch-singbox  # 切换为 sing-box
 sh install.sh switch-mihomo   # 切换为 mihomo
 sh install.sh update-script   # 下载最新 install.sh，更新已安装脚本与 pi
 ```
 
-别名：`update-yacd`、`update-rules`、`add-sub`、`del-sub`、`update-template`、`use-honk`、`use-singbox`、`use-mihomo`、`update-mihomo-rules`、`update-mihomo-template`、`self-update`。也可用 `--mode <模式>` 或环境变量 `PROXY_INSTALL_MODE`。
+别名：`update-yacd`、`update-rules`、`add-sub`、`del-sub`、`update-template`、`use-honk`、`use-singbox`、`use-mihomo`、`update-mihomo-rules`、`update-mihomo-template`、`add-mihomo-sub`、`del-mihomo-sub`、`self-update`。也可用 `--mode <模式>` 或环境变量 `PROXY_INSTALL_MODE`。
 
 常用环境变量：
 
@@ -232,6 +236,8 @@ sing-box（TUN）、mihomo（TUN）与 honk（eBPF）都会接管系统转发、
 - 支持 `--config <目录|tar.gz包>` 导入私有 mihomo 配置包（含 `config.yaml`，或 `mihomo/config.yaml`）。
 - `sh install.sh mihomo-rules`：与 sing-box 的 `rules` 相同的工作模式——把规则集下载到 `/tmp`，用 `mihomo -t` 校验候选配置后原子替换本地规则缓存；首次会把 `rule-providers` 迁移为 `type: file` 并记录清单 `/etc/mihomo/rules.sources.tsv`；**不创建定时任务**，失败时保留原规则与配置。
 - `sh install.sh mihomo-template-update`：与 sing-box 的 `template-update` 相同的工作模式——以已安装的 `/etc/mihomo/config.example.yaml` 为基线，合并新模板的策略组、规则、规则集和 DNS；保留 `proxy-providers`（订阅）、`secret`、面板/API 地址以及自定义策略组/规则/规则集；本地规则模式会先下载缺失规则；无差异时不改配置不重载，热加载失败自动回滚。
+- `sh install.sh mihomo-sub-add`（别名 `add-mihomo-sub`）：与 sing-box 的 `sub-add` 相同流程——输入标签与订阅 URL（或设置 `PROXY_INSTALL_SUB_TAG`、`PROXY_INSTALL_SUBSCRIPTION_URL`），预检下载内容（Clash YAML 或 V2Ray 分享链接），写入 `proxy-providers` 后用 `mihomo -t` 校验并原子替换，运行中热加载并验证稳定，失败自动回滚；策略组的 `include-all: true` 会自动包含新节点。
+- `sh install.sh mihomo-sub-del`（别名 `del-mihomo-sub`）：与 sing-box 的 `sub-del` 相同流程——按 `PROXY_INSTALL_SUB_TAG` 或交互选择删除 `proxy-providers` 条目并清理策略组 `use:` 引用，至少保留一个订阅，失败自动回滚。
 
 ### Debian / Ubuntu
 

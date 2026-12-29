@@ -166,6 +166,8 @@ proxy-install - 通用 OpenWrt 24.10 / 25.x / Debian / Ubuntu sing-box (reF1nd) 
   sh install.sh honk            安装/更新并激活 honk（eBPF 透明代理，标准配置）
   sh install.sh mihomo          安装/更新并激活 mihomo（Clash.Meta 透明代理，可选手动面板）
   sh install.sh mihomo-rules    手动下载、校验并更新 mihomo 规则集缓存（不设定时任务）
+  sh install.sh mihomo-sub-add  添加 mihomo 订阅 provider（策略组自动包含新节点）
+  sh install.sh mihomo-sub-del  删除 mihomo 订阅 provider（至少保留一个）
   sh install.sh mihomo-template-update
                                 用新模板更新 mihomo 策略组/规则，保留订阅、密码和自定义规则
   sh install.sh switch-honk     切换到 honk：停止并禁用其他内核，启用并启动 honk
@@ -293,7 +295,7 @@ fetch_with_mirror() {
 parse_args() {
 	while [ $# -gt 0 ]; do
 		case "$1" in
-			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy|sub-add|sub-del|add-sub|del-sub|template-update|update-template|honk|switch-honk|use-honk|switch-singbox|use-singbox|mihomo|switch-mihomo|use-mihomo|mihomo-rules|update-mihomo-rules|mihomo-template-update|update-mihomo-template|update-script|self-update)
+			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy|sub-add|sub-del|add-sub|del-sub|template-update|update-template|honk|switch-honk|use-honk|switch-singbox|use-singbox|mihomo|switch-mihomo|use-mihomo|mihomo-rules|update-mihomo-rules|mihomo-template-update|update-mihomo-template|mihomo-sub-add|add-mihomo-sub|mihomo-sub-del|del-mihomo-sub|update-script|self-update)
 				[ -z "$MODE" ] || die "模式重复指定"
 				MODE="$1"; shift ;;
 			--mode)
@@ -330,9 +332,11 @@ parse_args() {
 	if [ "$MODE" = "update-mihomo-rules" ]; then MODE="mihomo-rules"; fi
 	if [ "$MODE" = "update-mihomo-template" ]; then MODE="mihomo-template-update"; fi
 	if [ "$MODE" = "self-update" ]; then MODE="update-script"; fi
+	if [ "$MODE" = "add-mihomo-sub" ]; then MODE="mihomo-sub-add"; fi
+	if [ "$MODE" = "del-mihomo-sub" ]; then MODE="mihomo-sub-del"; fi
 	case "$MODE" in
-		""|full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update|honk|switch-honk|switch-singbox|mihomo|switch-mihomo|mihomo-rules|mihomo-template-update|update-script) ;;
-		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules、proxy、sub-add、sub-del、template-update、honk、switch-honk、switch-singbox、mihomo、switch-mihomo、mihomo-rules、mihomo-template-update、update-script）" ;;
+		""|full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update|honk|switch-honk|switch-singbox|mihomo|switch-mihomo|mihomo-rules|mihomo-template-update|mihomo-sub-add|mihomo-sub-del|update-script) ;;
+		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules、proxy、sub-add、sub-del、template-update、honk、switch-honk、switch-singbox、mihomo、switch-mihomo、mihomo-rules、mihomo-template-update、mihomo-sub-add、mihomo-sub-del、update-script）" ;;
 	esac
 	SINGBOX_VERSION="${SINGBOX_VERSION#v}"
 }
@@ -584,6 +588,8 @@ choose_mihomo_menu() {
 		printf '   \033[1;32m4\033[0m  手动更新规则集       更新本地规则缓存，校验后原子替换，不设定时\n'
 		printf '   \033[1;32m5\033[0m  更新配置模板         同步新模板策略组/规则，保留订阅与密码\n'
 		printf '   \033[1;32m6\033[0m  添加代理             GitHub 下载加速（ddyb / ghp / 自定义）\n'
+		printf '   \033[1;32m7\033[0m  添加订阅             新增 proxy-provider，策略组自动包含新节点\n'
+		printf '   \033[1;32m8\033[0m  删除订阅             移除 proxy-provider，至少保留一个\n'
 		printf '   \033[1;32m0\033[0m  返回主菜单（也可输入 q）\n'
 		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
 		printf '  \033[1;33m注意：mihomo 与 sing-box / honk 互斥，不能同时运行。\033[0m\n'
@@ -593,7 +599,7 @@ choose_mihomo_menu() {
 		else
 			printf '  GitHub 加速代理：\033[2m未选择（默认下载）\033[0m\n'
 		fi
-		printf '\n  请选择 [0-6]: '
+		printf '\n  请选择 [0-8]: '
 		if ! read_choice; then printf '\n'; return 0; fi
 		case "$CHOICE" in
 			1) MODE=mihomo; return 0 ;;
@@ -607,9 +613,11 @@ choose_mihomo_menu() {
 			4) MODE=mihomo-rules; return 0 ;;
 			5) MODE=mihomo-template-update; return 0 ;;
 			6) manage_proxy; continue ;;
+			7) MODE=mihomo-sub-add; return 0 ;;
+			8) MODE=mihomo-sub-del; return 0 ;;
 			0|q) return 0 ;;
-			"") warn "请输入选项（0-6，或 q 返回主菜单）" ;;
-			*) warn "无效选择：$CHOICE（请输入 0-6，或 q 返回主菜单）" ;;
+			"") warn "请输入选项（0-8，或 q 返回主菜单）" ;;
+			*) warn "无效选择：$CHOICE（请输入 0-8，或 q 返回主菜单）" ;;
 		esac
 	done
 }
@@ -3490,6 +3498,329 @@ do_rules_update() {
 	fi
 }
 
+mihomo_provider_list() {
+	awk '
+		{ sub(/\r$/, "") }
+		/^[A-Za-z0-9_.-]+:/ {
+			sec = $0
+			sub(/:.*/, "", sec)
+			next
+		}
+		sec == "proxy-providers" && /^  [A-Za-z0-9_.-]+[ \t]*:/ {
+			line = $0
+			sub(/^  /, "", line)
+			sub(/[ \t]*:.*/, "", line)
+			print line
+		}
+	' "$1"
+}
+
+mihomo_provider_tag_available() {
+	local cfg="$1" tag="$2"
+	printf '%s' "$tag" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$' || return 1
+	case "$tag" in
+		DIRECT|REJECT|REJECT-DROP|PASS|COMPATIBLE|GLOBAL) return 1 ;;
+	esac
+	if mihomo_provider_list "$cfg" | grep -Fxq "$tag"; then return 1; fi
+	if grep -Fxq "  - name: $tag" "$cfg"; then return 1; fi
+	return 0
+}
+
+probe_mihomo_subscription_url() {
+	# Fetch the subscription into the root-only work directory and require a
+	# recognizable Clash YAML or V2Ray share-link list.
+	local url="$1" out="${WORK_DIR}/mihomo-subscription-probe.yaml"
+	[ -n "${WORK_DIR:-}" ] || return 1
+	fetch_file "$url" "$out" 60 || return 1
+	[ -s "$out" ] || return 1
+	if grep -qiE '<!DOCTYPE|<html' "$out"; then return 1; fi
+	if grep -qE '^[[:space:]]*[Pp]roxies[[:space:]]*:' "$out"; then
+		if grep -qE '^[[:space:]]*[Pp]roxies[[:space:]]*:[[:space:]]*\[\][[:space:]]*$' "$out"; then return 1; fi
+		return 0
+	fi
+	if grep -qE '^(vmess|vless|trojan|ss|ssr|hysteria2?|tuic|socks5?|http)://' "$out"; then return 0; fi
+	if command -v base64 >/dev/null 2>&1; then
+		if base64 -d "$out" 2>/dev/null | grep -qE '^(vmess|vless|trojan|ss|ssr|hysteria2?|tuic|socks5?|http)://'; then return 0; fi
+	fi
+	return 1
+}
+
+build_mihomo_add_provider_candidate() {
+	# build_mihomo_add_provider_candidate <config> <tag> <yaml-escaped-url> <candidate>
+	local cfg="$1" tag="$2" url_esc="$3" out="$4"
+	MIHOMO_CFG="$cfg" MIHOMO_TAG="$tag" MIHOMO_URL="$url_esc" awk '
+		BEGIN {
+			cfg = ENVIRON["MIHOMO_CFG"]
+			tag = ENVIRON["MIHOMO_TAG"]
+			url = ENVIRON["MIHOMO_URL"]
+			n = 0
+			while ((getline line < cfg) > 0) {
+				sub(/\r$/, "", line)
+				lines[++n] = line
+			}
+			close(cfg)
+			block = "  " tag ":\n" \
+				"    type: http\n" \
+				"    interval: 1800\n" \
+				"    health-check:\n" \
+				"      enable: true\n" \
+				"      url: https://www.gstatic.com/generate_204\n" \
+				"      interval: 300\n" \
+				"    proxy: DIRECT\n" \
+				"    url: \"" url "\"\n"
+			idx = 0
+			for (i = 1; i <= n; i++) {
+				if (lines[i] ~ /^proxy-providers:[ \t]*$/) { idx = i; break }
+			}
+			if (idx > 0) {
+				end = n + 1
+				for (i = idx + 1; i <= n; i++) {
+					if (lines[i] ~ /^[A-Za-z0-9_.-]+:/) { end = i; break }
+				}
+				last = end - 1
+				while (last > idx && (lines[last] ~ /^[ \t]*$/ || lines[last] ~ /^[ \t]*#/)) last--
+				for (i = 1; i <= last; i++) print lines[i]
+				printf "%s", block
+				for (i = last + 1; i <= n; i++) print lines[i]
+			} else {
+				ins = n + 1
+				for (i = 1; i <= n; i++) {
+					if (lines[i] ~ /^proxy-groups:[ \t]*$/) { ins = i; break }
+				}
+				for (i = 1; i < ins; i++) print lines[i]
+				print "proxy-providers:"
+				printf "%s", block
+				for (i = ins; i <= n; i++) print lines[i]
+			}
+		}
+	' > "$out"
+}
+
+build_mihomo_delete_provider_candidate() {
+	# build_mihomo_delete_provider_candidate <config> <tag> <candidate>
+	local cfg="$1" tag="$2" out="$3"
+	MIHOMO_CFG="$cfg" MIHOMO_TAG="$tag" awk '
+		BEGIN {
+			cfg = ENVIRON["MIHOMO_CFG"]
+			tag = ENVIRON["MIHOMO_TAG"]
+			n = 0
+			while ((getline line < cfg) > 0) {
+				sub(/\r$/, "", line)
+				lines[++n] = line
+			}
+			close(cfg)
+			start = 0
+			end = n + 1
+			for (i = 1; i <= n; i++) {
+				if (lines[i] ~ /^[A-Za-z0-9_.-]+:/) {
+					k = lines[i]
+					sub(/:.*/, "", k)
+					if (k == "proxy-providers") {
+						start = i
+						for (j = i + 1; j <= n; j++) {
+							if (lines[j] ~ /^[A-Za-z0-9_.-]+:/) { end = j; break }
+						}
+						break
+					}
+				}
+			}
+			in_use = 0
+			skip = 0
+			for (i = 1; i <= n; i++) {
+				line = lines[i]
+				if (start > 0 && i > start && i < end) {
+					if (line ~ /^  [A-Za-z0-9_.-]+[ \t]*:/) {
+						nm = line
+						sub(/^  /, "", nm)
+						sub(/[ \t]*:.*/, "", nm)
+						skip = (nm == tag)
+					}
+					if (skip) {
+						if (line ~ /^  / || line ~ /^[ \t]*$/) continue
+						skip = 0
+					}
+					print line
+					continue
+				}
+				if (line ~ /^[ \t]+use:[ \t]*$/) {
+					in_use = 1
+					print line
+					continue
+				}
+				if (in_use && line ~ /^[ \t]+- [A-Za-z0-9_.-]+[ \t]*$/) {
+					item = line
+					sub(/^[ \t]+- /, "", item)
+					sub(/[ \t]+$/, "", item)
+					if (item == tag) continue
+					print line
+					continue
+				}
+				if (in_use) in_use = 0
+				print line
+			}
+		}
+	' > "$out"
+}
+
+do_mihomo_sub_add() {
+	[ -z "$CONFIG_PACKAGE" ] || die "mihomo-sub-add 模式不接受 --config"
+	mihomo_installed || die "尚未安装 mihomo（$MIHOMO_BIN 不存在）；请先运行：sh install.sh mihomo"
+	[ -f "$MIHOMO_CONFIG" ] || die "未找到 mihomo 配置 $MIHOMO_CONFIG；请先运行：sh install.sh mihomo"
+	[ -x "$MIHOMO_BIN" ] || die "未找到 mihomo 可执行文件"
+	prepare_workdir
+	local cfg="$MIHOMO_CONFIG" tag="" url="" url_esc suggested n=2 attempts=0 was_running=0 was_enabled=0
+	local list="$WORK_DIR/mihomo-providers.list" candidate="$WORK_DIR/mihomo-subscription-added.yaml"
+	mihomo_provider_list "$cfg" > "$list" || die "读取 mihomo 订阅列表失败"
+	suggested="sub"
+	while grep -Fxq "$suggested" "$list" || grep -Fxq "  - name: $suggested" "$cfg"; do suggested="sub$n"; n=$((n + 1)); done
+	tag="${PROXY_INSTALL_SUB_TAG:-${SINGBOX_INSTALL_SUB_TAG:-}}"
+	if [ -n "$tag" ]; then
+		mihomo_provider_tag_available "$cfg" "$tag" || die "订阅标签格式无效、已存在、与策略组同名或为保留名"
+	else
+		if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
+			die "添加订阅需要交互终端，或设置 PROXY_INSTALL_SUB_TAG 和 PROXY_INSTALL_SUBSCRIPTION_URL"
+		fi
+		while [ "$attempts" -lt 3 ]; do
+			attempts=$((attempts + 1))
+			printf '\n[proxy-install] 添加 mihomo 订阅：标签只允许字母、数字、点、下划线、连字符\n' > /dev/tty
+			printf '订阅标签 [%s]: ' "$suggested" > /dev/tty
+			tag=""
+			IFS= read -r tag < /dev/tty || tag=""
+			[ -n "$tag" ] || tag="$suggested"
+			if mihomo_provider_tag_available "$cfg" "$tag"; then break; fi
+			warn "标签格式无效、已存在、与策略组同名或为保留名，请重试"
+			tag=""
+		done
+		[ -n "$tag" ] || die "未输入有效的订阅标签，操作已取消"
+	fi
+	url="${PROXY_INSTALL_SUBSCRIPTION_URL:-${SINGBOX_INSTALL_SUBSCRIPTION_URL:-${OP_SINGBOX_SUBSCRIPTION_URL:-}}}"
+	if [ -n "$url" ]; then
+		valid_subscription_url "$url" || die "PROXY_INSTALL_SUBSCRIPTION_URL 格式无效（需要 http:// 或 https://，且不含空白）"
+	else
+		attempts=0
+		while [ "$attempts" -lt 3 ]; do
+			attempts=$((attempts + 1))
+			printf '\n[proxy-install] 请输入订阅 “%s” 的 URL（输入会显示以便核对）\n' "$tag" > /dev/tty
+			printf '订阅 URL: ' > /dev/tty
+			url=""
+			IFS= read -r url < /dev/tty || url=""
+			if valid_subscription_url "$url"; then break; fi
+			url=""
+			warn "订阅 URL 格式无效（需要 http:// 或 https://，且不含空白），请重试"
+		done
+		[ -n "$url" ] || die "未输入有效的订阅 URL，操作已取消"
+	fi
+	say "预检订阅地址：下载节点列表到临时目录并验证（终端输入会显示，脚本日志不记录 URL）"
+	if ! probe_mihomo_subscription_url "$url"; then
+		rm -f "$WORK_DIR/mihomo-subscription-probe.yaml"
+		die "订阅预检失败：地址超时、返回 HTTP 错误或不是有效的 Clash/V2Ray 节点列表；未修改配置"
+	fi
+	rm -f "$WORK_DIR/mihomo-subscription-probe.yaml"
+	url_esc=$(printf '%s' "$url" | sed 's/\\/\\\\/g; s/"/\\"/g')
+	if command -v pidof >/dev/null 2>&1 && pidof mihomo >/dev/null 2>&1; then was_running=1; fi
+	if mihomo_enabled; then was_enabled=1; fi
+	init_backup
+	snapshot_path "$cfg" "config.yaml"
+	printf 'BACKUP_KIND=mihomo\nWAS_RUNNING=%s\nWAS_ENABLED=%s\n' "$was_running" "$was_enabled" > "$BACKUP_DIR/state.env"
+	ROLLBACK_ARMED=1
+	say "备份原配置到 $BACKUP_DIR"
+	build_mihomo_add_provider_candidate "$cfg" "$tag" "$url_esc" "$candidate" || die "生成添加订阅候选配置失败"
+	"$MIHOMO_BIN" -t -f "$candidate" -d "$MIHOMO_DIR" > "$WORK_DIR/mihomo-sub-check.log" 2>&1 || {
+		cat "$WORK_DIR/mihomo-sub-check.log" >&2
+		die "候选配置未通过 mihomo -t，原配置未替换"
+	}
+	install_file "$candidate" "$cfg" 0600
+	say "配置校验通过并已原子保存"
+	if [ "$was_running" = 1 ]; then
+		if ! reload_mihomo_stable; then
+			recover_failed_mihomo_change
+			die "添加订阅失败：热加载后 mihomo 未保持运行，已回滚到原配置"
+		fi
+		ROLLBACK_ARMED=0
+		say "mihomo 已热加载并保持运行"
+	else
+		ROLLBACK_ARMED=0
+		if [ "$PLATFORM" = "debian" ]; then
+			say "mihomo 当前未运行，配置已保存；请手动执行：systemctl start mihomo"
+		else
+			say "mihomo 当前未运行，配置已保存；请手动执行：$MIHOMO_INIT start"
+		fi
+	fi
+	say "订阅已添加：$tag（URL 输入时显示，不写入脚本日志）；策略组 include-all 会自动包含新节点"
+}
+
+do_mihomo_sub_del() {
+	[ -z "$CONFIG_PACKAGE" ] || die "mihomo-sub-del 模式不接受 --config"
+	mihomo_installed || die "尚未安装 mihomo（$MIHOMO_BIN 不存在）；请先运行：sh install.sh mihomo"
+	[ -f "$MIHOMO_CONFIG" ] || die "未找到 mihomo 配置 $MIHOMO_CONFIG；请先运行：sh install.sh mihomo"
+	[ -x "$MIHOMO_BIN" ] || die "未找到 mihomo 可执行文件"
+	prepare_workdir
+	local cfg="$MIHOMO_CONFIG" count tag="" choice list="$WORK_DIR/mihomo-providers.list" i p was_running=0 was_enabled=0
+	local candidate="$WORK_DIR/mihomo-subscription-removed.yaml"
+	mihomo_provider_list "$cfg" > "$list" || die "读取 mihomo 订阅列表失败"
+	count=$(awk 'END { print NR }' "$list")
+	if [ "$count" -le 1 ]; then
+		die "当前只有 ${count} 个 proxy-provider；至少保留一个，不能删除最后一个订阅"
+	fi
+	tag="${PROXY_INSTALL_SUB_TAG:-${SINGBOX_INSTALL_SUB_TAG:-}}"
+	if [ -n "$tag" ]; then
+		grep -Fxq "$tag" "$list" || die "未找到名为 “$tag” 的订阅"
+	else
+		if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
+			die "删除订阅需要交互终端，或设置 PROXY_INSTALL_SUB_TAG"
+		fi
+		i=0
+		printf '\n[proxy-install] 删除 mihomo 订阅：请选择要移除的 proxy-provider\n' > /dev/tty
+		while IFS= read -r p; do
+			i=$((i + 1))
+			printf '  %s) %s\n' "$i" "$p" > /dev/tty
+		done < "$list"
+		printf '  0) 取消\n  请选择 [0-%s]（q 取消）: ' "$i" > /dev/tty
+		if ! read_choice; then
+			printf '\n' > /dev/tty
+			say "已取消删除订阅"
+			return 0
+		fi
+		choice="$CHOICE"
+		case "$choice" in
+			0|q|"") say "已取消删除订阅"; return 0 ;;
+			*[!0-9]*) die "无效选择：$choice" ;;
+		esac
+		if [ "$choice" -lt 1 ] || [ "$choice" -gt "$i" ]; then die "无效选择：$choice"; fi
+		tag=$(sed -n "${choice}p" "$list")
+	fi
+	if command -v pidof >/dev/null 2>&1 && pidof mihomo >/dev/null 2>&1; then was_running=1; fi
+	if mihomo_enabled; then was_enabled=1; fi
+	init_backup
+	snapshot_path "$cfg" "config.yaml"
+	printf 'BACKUP_KIND=mihomo\nWAS_RUNNING=%s\nWAS_ENABLED=%s\n' "$was_running" "$was_enabled" > "$BACKUP_DIR/state.env"
+	ROLLBACK_ARMED=1
+	say "备份原配置到 $BACKUP_DIR"
+	build_mihomo_delete_provider_candidate "$cfg" "$tag" "$candidate" || die "生成删除订阅候选配置失败"
+	"$MIHOMO_BIN" -t -f "$candidate" -d "$MIHOMO_DIR" > "$WORK_DIR/mihomo-sub-check.log" 2>&1 || {
+		cat "$WORK_DIR/mihomo-sub-check.log" >&2
+		die "候选配置未通过 mihomo -t，原配置未替换"
+	}
+	install_file "$candidate" "$cfg" 0600
+	say "配置校验通过并已原子保存"
+	if [ "$was_running" = 1 ]; then
+		if ! reload_mihomo_stable; then
+			recover_failed_mihomo_change
+			die "删除订阅失败：热加载后 mihomo 未保持运行，已回滚到原配置"
+		fi
+		ROLLBACK_ARMED=0
+		say "mihomo 已热加载并保持运行"
+	else
+		ROLLBACK_ARMED=0
+		if [ "$PLATFORM" = "debian" ]; then
+			say "mihomo 当前未运行，配置已保存；请手动执行：systemctl start mihomo"
+		else
+			say "mihomo 当前未运行，配置已保存；请手动执行：$MIHOMO_INIT start"
+		fi
+	fi
+	say "订阅已删除：$tag；已从 proxy-providers 和策略组 use 引用中移除"
+}
+
 do_mihomo_rules_update() {
 	[ -z "$CONFIG_PACKAGE" ] || die "mihomo-rules 模式不接受 --config"
 	mihomo_installed || die "尚未安装 mihomo（$MIHOMO_BIN 不存在）；请先运行：sh install.sh mihomo"
@@ -3704,7 +4035,7 @@ if [ "$MODE" = "proxy" ]; then
 	exit 0
 fi
 case "$MODE" in
-	sub-add|sub-del|switch-singbox|switch-honk|switch-mihomo|update-script) ;;
+	sub-add|sub-del|switch-singbox|switch-honk|switch-mihomo|mihomo-sub-add|mihomo-sub-del|update-script) ;;
 	*) bootstrap_if_needed "$@" ;;
 esac
 case "$MODE" in
@@ -3719,6 +4050,8 @@ case "$MODE" in
 	mihomo) do_mihomo ;;
 	mihomo-rules) do_mihomo_rules_update ;;
 	mihomo-template-update) do_mihomo_template_update ;;
+	mihomo-sub-add) do_mihomo_sub_add ;;
+	mihomo-sub-del) do_mihomo_sub_del ;;
 	switch-honk) do_switch_engine honk ;;
 	switch-singbox) do_switch_engine singbox ;;
 	switch-mihomo) do_switch_engine mihomo ;;

@@ -95,6 +95,8 @@ sh install.sh honk
 sh install.sh mihomo          # adds PROXY_INSTALL_MIHOMO_SECRET / PROXY_INSTALL_SUBSCRIPTION_URL / PROXY_INSTALL_MIHOMO_UI
 sh install.sh mihomo-rules
 sh install.sh mihomo-template-update
+sh install.sh mihomo-sub-add  # PROXY_INSTALL_SUB_TAG / PROXY_INSTALL_SUBSCRIPTION_URL
+sh install.sh mihomo-sub-del  # PROXY_INSTALL_SUB_TAG
 sh install.sh switch-honk
 sh install.sh update-script   # downloads latest install.sh and refreshes the installed copy + pi
 sh install.sh switch-singbox
