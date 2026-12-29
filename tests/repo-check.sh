@@ -123,7 +123,34 @@ grep -q 'self-update' install.sh || fail "self-update alias missing"
 grep -q '5) MODE=update-script' install.sh || fail "main menu update-script option missing"
 grep -q 'sh install.sh update-script' install.sh || fail "usage missing update-script"
 grep -q 'update-script|self-update' install.sh || fail "update-script arg parsing missing"
-grep -q 'update-script) ;;' install.sh || fail "update-script must skip source bootstrap"
+grep -q 'mihomo-sub-del|update-script' install.sh || fail "update-script must skip source bootstrap"
+grep -q 'restart-singbox|stop-singbox|status-singbox' install.sh || fail "service control modes must skip source bootstrap"
+grep -q '^show_singbox_status()' install.sh || fail "sing-box status routine missing"
+grep -q '^check_no_other_engine_active()' install.sh || fail "engine conflict guard missing"
+grep -q '^do_restart_engine()' install.sh || fail "engine restart routine missing"
+grep -q '^do_stop_engine()' install.sh || fail "engine stop routine missing"
+grep -q '^do_mihomo_ui()' install.sh || fail "mihomo panel switch routine missing"
+for mode in restart-singbox stop-singbox status-singbox restart-honk stop-honk status-honk restart-mihomo stop-mihomo status-mihomo mihomo-ui mihomo-panel; do
+	grep -q "$mode" install.sh || fail "service/panel mode missing: $mode"
+done
+grep -q 'restart-singbox) do_restart_engine singbox' install.sh || fail "restart-singbox dispatch missing"
+grep -q 'stop-singbox) do_stop_engine singbox' install.sh || fail "stop-singbox dispatch missing"
+grep -q 'status-singbox) show_singbox_status' install.sh || fail "status-singbox dispatch missing"
+grep -q 'restart-honk) do_restart_engine honk' install.sh || fail "restart-honk dispatch missing"
+grep -q 'stop-honk) do_stop_engine honk' install.sh || fail "stop-honk dispatch missing"
+grep -q 'status-honk) show_honk_status' install.sh || fail "status-honk dispatch missing"
+grep -q 'restart-mihomo) do_restart_engine mihomo' install.sh || fail "restart-mihomo dispatch missing"
+grep -q 'stop-mihomo) do_stop_engine mihomo' install.sh || fail "stop-mihomo dispatch missing"
+grep -q 'status-mihomo) show_mihomo_status' install.sh || fail "status-mihomo dispatch missing"
+grep -q 'mihomo-ui) do_mihomo_ui' install.sh || fail "mihomo-ui dispatch missing"
+grep -q '10) MODE=restart-singbox' install.sh || fail "sing-box menu restart option missing"
+grep -q '11) MODE=stop-singbox' install.sh || fail "sing-box menu stop option missing"
+grep -q '12) show_singbox_status' install.sh || fail "sing-box menu status option missing"
+grep -q '4) MODE=restart-honk' install.sh || fail "honk menu restart option missing"
+grep -q '5) MODE=stop-honk' install.sh || fail "honk menu stop option missing"
+grep -q '9) MODE=mihomo-ui' install.sh || fail "mihomo menu panel switch option missing"
+grep -q '10) MODE=restart-mihomo' install.sh || fail "mihomo menu restart option missing"
+grep -q '11) MODE=stop-mihomo' install.sh || fail "mihomo menu stop option missing"
 grep -q '^# proxy-install installer' install.sh || fail "script header marker missing for self-update validation"
 grep -q '手动更新规则集' install.sh || fail "interactive menu rule-update option missing"
 grep -q 'rules) do_rules_update' install.sh || fail "rules mode dispatch missing"
@@ -362,6 +389,59 @@ fi
 for forbidden in config/config.json config/sub.json config/xbsj.json config/cache.db; do
 	[ ! -e "$forbidden" ] || fail "private runtime file must not be in repo: $forbidden"
 done
+
+# Verification-skill feature map structure.
+for f in .claude/skills/verify-proxy-install/features/*.md; do
+	case "$f" in
+		*/README.md) continue ;;
+	esac
+	[ "$(grep -c '^## ' "$f")" = 4 ] || fail "feature doc must have exactly four H2 sections: $f"
+	for h in '## Sub-features' '## How to get to it (user POV)' '## Driving it with verify.sh' '## Gotchas'; do
+		grep -Fqx "$h" "$f" || fail "feature doc $f missing section: $h"
+	done
+done
+
+# CLI entry contract (safe on any host; root-guard assertions only when non-root).
+cli_tmp="${TMPDIR:-/tmp}/proxy-install-cli-check.$$"
+rm -rf "$cli_tmp"
+mkdir -p "$cli_tmp" || fail "cannot create CLI check temp dir"
+cli_rc=0
+sh install.sh --help > "$cli_tmp/out" 2> "$cli_tmp/err" || cli_rc=$?
+[ "$cli_rc" = 0 ] || fail "--help exit $cli_rc"
+grep -q '^proxy-install - 通用 OpenWrt 24.10 / 25.x / Debian / Ubuntu sing-box (reF1nd) 一键安装器$' "$cli_tmp/out" || fail "--help header"
+grep -q '用法:' "$cli_tmp/out" || fail "--help usage text"
+[ ! -s "$cli_tmp/err" ] || fail "--help wrote to stderr"
+cli_rc=0
+sh install.sh bogus > "$cli_tmp/out" 2> "$cli_tmp/err" || cli_rc=$?
+[ "$cli_rc" = 2 ] || fail "unknown argument exit $cli_rc"
+grep -q '未知参数：bogus' "$cli_tmp/err" || fail "unknown argument message missing"
+grep -q '用法:' "$cli_tmp/out" || fail "unknown argument must print usage"
+cli_rc=0
+sh install.sh --mode bogus > "$cli_tmp/out" 2> "$cli_tmp/err" || cli_rc=$?
+[ "$cli_rc" = 1 ] || fail "unknown mode exit $cli_rc"
+grep -q '未知模式：bogus' "$cli_tmp/err" || fail "unknown mode message missing"
+cli_rc=0
+sh install.sh full full > "$cli_tmp/out" 2> "$cli_tmp/err" || cli_rc=$?
+[ "$cli_rc" = 1 ] || fail "duplicate mode exit $cli_rc"
+grep -q '模式重复指定' "$cli_tmp/err" || fail "duplicate mode message missing"
+if [ "$(id -u 2>/dev/null || echo 1)" != 0 ]; then
+	cli_rc=0
+	sh install.sh > "$cli_tmp/out" 2> "$cli_tmp/err" || cli_rc=$?
+	[ "$cli_rc" = 1 ] || fail "root guard exit $cli_rc"
+	grep -q '必须用 root 在目标设备本地运行' "$cli_tmp/err" || fail "root guard message missing"
+	cli_rc=0
+	PROXY_INSTALL_MODE=full sh install.sh > "$cli_tmp/out" 2> "$cli_tmp/err" || cli_rc=$?
+	[ "$cli_rc" = 1 ] || fail "env mode root guard exit $cli_rc"
+	grep -q '必须用 root 在目标设备本地运行' "$cli_tmp/err" || fail "env mode root guard message missing"
+	for mode in update-yacd update-rules add-sub del-sub update-template use-honk use-singbox use-mihomo \
+		update-mihomo-rules update-mihomo-template add-mihomo-sub del-mihomo-sub mihomo-panel self-update; do
+		cli_rc=0
+		PROXY_INSTALL_MODE="$mode" sh install.sh > /dev/null 2> "$cli_tmp/err" || cli_rc=$?
+		[ "$cli_rc" = 1 ] || fail "mode alias $mode exit $cli_rc"
+		grep -q '必须用 root' "$cli_tmp/err" || fail "mode alias not recognized: $mode"
+	done
+fi
+rm -rf "$cli_tmp"
 
 # Minimal secret-looking patterns in text files (strip binary assets first).
 if grep -RIlE '(gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]+)' \

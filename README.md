@@ -21,6 +21,7 @@
 - mihomo 安装时输入 API 密码、选择 Clash 面板（MetaCubeXD / Yacd / Zashboard），配置模板不含任何订阅地址与节点
 - mihomo 支持更新配置模板（保留订阅、API 密码与自定义策略组/规则）和手动更新本地规则集缓存（流程与 sing-box 一致，不创建定时任务）
 - 每日配置备份（保留 30 天）、安装前快照、失败自动回滚、幂等重复运行
+- sing-box / honk / mihomo 均支持重启、停止、查看状态；mihomo 支持在线切换面板（MetaCubeXD / Yacd / Zashboard）
 - 支持一键更新脚本本身（下载最新 `install.sh`，校验后更新 `/usr/libexec/proxy-install/install.sh` 与 `pi` 快捷命令）
 - `full` / `honk` / `mihomo` 安装后提供 `pi` 快捷命令，输入 `pi` 直接打开交互菜单
 
@@ -84,6 +85,9 @@ sh /tmp/proxy-install.sh
 | `7` | 删除订阅 |
 | `8` | 更新配置模板（保留订阅、密钥和自定义规则） |
 | `9` | 切换为 sing-box（停止并禁用 honk） |
+| `10` | 重启 sing-box |
+| `11` | 停止 sing-box |
+| `12` | 查看状态与面板地址 |
 | `0` / `q` | 返回主菜单 |
 
 **honk 管理菜单**
@@ -93,6 +97,8 @@ sh /tmp/proxy-install.sh
 | `1` | 安装 / 更新 honk |
 | `2` | 切换为 honk（停止并禁用其他内核） |
 | `3` | 查看状态与面板地址 |
+| `4` | 重启 honk |
+| `5` | 停止 honk |
 | `0` / `q` | 返回主菜单 |
 
 **mihomo 管理菜单**
@@ -107,6 +113,9 @@ sh /tmp/proxy-install.sh
 | `6` | 添加 / 选择 GitHub 加速代理 |
 | `7` | 添加订阅（新增 `proxy-provider`，策略组自动包含新节点） |
 | `8` | 删除订阅（移除 `proxy-provider`，至少保留一个） |
+| `9` | 切换面板（MetaCubeXD / Yacd / Zashboard） |
+| `10` | 重启 mihomo |
+| `11` | 停止 mihomo |
 | `0` / `q` | 返回主菜单 |
 
 ### 快捷命令 `pi`
@@ -145,9 +154,13 @@ sh install.sh switch-honk     # 切换为 honk
 sh install.sh switch-singbox  # 切换为 sing-box
 sh install.sh switch-mihomo   # 切换为 mihomo
 sh install.sh update-script   # 下载最新 install.sh，更新已安装脚本与 pi
+sh install.sh restart-singbox # 重启 sing-box（restart-honk / restart-mihomo 同理）
+sh install.sh stop-singbox    # 停止 sing-box（stop-honk / stop-mihomo 同理）
+sh install.sh status-singbox  # 查看状态与面板地址（status-honk / status-mihomo 同理）
+sh install.sh mihomo-ui       # 切换 mihomo 面板（metacubexd / yacd / zashboard）
 ```
 
-别名：`update-yacd`、`update-rules`、`add-sub`、`del-sub`、`update-template`、`use-honk`、`use-singbox`、`use-mihomo`、`update-mihomo-rules`、`update-mihomo-template`、`add-mihomo-sub`、`del-mihomo-sub`、`self-update`。也可用 `--mode <模式>` 或环境变量 `PROXY_INSTALL_MODE`。
+别名：`update-yacd`、`update-rules`、`add-sub`、`del-sub`、`update-template`、`use-honk`、`use-singbox`、`use-mihomo`、`update-mihomo-rules`、`update-mihomo-template`、`add-mihomo-sub`、`del-mihomo-sub`、`mihomo-panel`、`self-update`。也可用 `--mode <模式>` 或环境变量 `PROXY_INSTALL_MODE`。
 
 常用环境变量：
 
@@ -231,6 +244,8 @@ sing-box（TUN）、mihomo（TUN）与 honk（eBPF）都会接管系统转发、
 - 策略组与 sing-box 对齐：7 个地区手动组 + 7 个地区自动组（`日本自动`、`香港自动`、`台湾自动`、`狮城自动`、`韩国自动`、`德国自动`、`美国自动`，`url-test` 自动测速）+ `自动选择`；分组定义和各组选项均按 sing-box 顺序排列（服务组、地区手动、地区自动、自动选择、漏网之鱼、GLOBAL）。
 - 已有 `/etc/mihomo/config.yaml` 时默认保留；设置 `PROXY_INSTALL_MIHOMO_REPLACE_CONFIG=1` 才会按标准模板重建。
 - 面板：`http://<LAN IP>:9096/ui/`；API：`http://<LAN IP>:9096`（请求头 `Authorization: Bearer <API 密码>`）。
+- 切换面板：菜单 `9` 或 `sh install.sh mihomo-ui`（非交互可用 `PROXY_INSTALL_MIHOMO_UI=metacubexd|yacd|zashboard`），只替换 `/etc/mihomo/ui` 并记录 `ui.name`，保留配置与服务不重启。
+- 服务控制：菜单 `10`/`11` 或 `restart-mihomo`/`stop-mihomo`/`status-mihomo`；重启前会检查其他内核未启用/运行。
 - OpenWrt LuCI（服务 → mihomo）：与 sing-box 页面同款布局，提供运行状态/启动停止重启/重载配置、开机自启、版本检查、面板链接、`/etc/mihomo/config.yaml` 的 YAML 语法高亮编辑器（行号、自动缩进、Ctrl+S 保存、全屏、保存前 `mihomo -t` 校验并热加载）以及按级别筛选的服务日志。
 - 路径：`/usr/local/bin/mihomo`、`/etc/mihomo/config.yaml`（0600）、`/etc/mihomo/ui/`、`/etc/init.d/mihomo` 或 `/etc/systemd/system/mihomo.service`、`/usr/libexec/mihomo-ctl`（LuCI 后端辅助脚本）。
 - 支持 `--config <目录|tar.gz包>` 导入私有 mihomo 配置包（含 `config.yaml`，或 `mihomo/config.yaml`）。
