@@ -29,7 +29,7 @@ Preconditions:
 - No `PROXY_INSTALL_MODE` is exported unless a step explicitly sets it.
 - `VERIFY_RUN_ID` is exported so all transcripts share one artifact directory.
 
-- **Help.** Run `sh .claude/skills/verify-proxy-install/verify.sh cli -- --help`. Exit code `0`; stdout starts with `proxy-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键安装器` and contains `用法:`; stderr is empty.
+- **Help.** Run `sh .claude/skills/verify-proxy-install/verify.sh cli -- --help`. Exit code `0`; stdout starts with `proxy-install - 通用 OpenWrt 24.10 / 25.x / Debian / Ubuntu sing-box (reF1nd) 一键安装器` and contains `用法:`; stderr is empty.
 - **Unknown positional argument.** Run `sh .claude/skills/verify-proxy-install/verify.sh cli -- bogus`. Exit code `2`; stderr contains `未知参数：bogus`; stdout contains the usage text.
 - **Unknown mode value.** Run `sh .claude/skills/verify-proxy-install/verify.sh cli -- --mode bogus`. Exit code `1`; stderr contains `未知模式：bogus` and the list of supported modes.
 - **Duplicate mode.** Run `sh .claude/skills/verify-proxy-install/verify.sh cli -- full full`. Exit code `1`; stderr contains `模式重复指定`; no platform or file work happens.
@@ -41,8 +41,8 @@ Preconditions:
 ## Gotchas
 
 - `--help` is parsed before the root check, so it succeeds on any host; a bare `sh install.sh` with no arguments on a root target is interactive and will block without a TTY.
-- `full`, `yacd`, `rules`, `proxy`, `sub-add`, `sub-del`, `template-update`, `honk`, `switch-honk`, `switch-singbox` are valid mode names; an unknown value passed via `--mode` exits 1, while an unknown positional argument is caught earlier as an unknown argument and exits 2.
-- The script checks the root guard before platform detection, so on this host you never see the "unsupported Linux distribution" error; `host_target=yes` requires root plus `/etc/openwrt_release` (25.x) or Debian/Ubuntu `/etc/os-release` with `apt-get`.
+- `full`, `yacd`, `yacd-update`, `rules`, `proxy`, `sub-add`, `sub-del`, `template-update`, `honk`, `switch-honk`, `switch-singbox`, `mihomo`, `switch-mihomo` are valid mode names (plus aliases `update-yacd`, `update-rules`, `add-sub`, `del-sub`, `update-template`, `use-honk`, `use-singbox`, `use-mihomo`); an unknown value passed via `--mode` exits 1, while an unknown positional argument is caught earlier as an unknown argument and exits 2.
+- The script checks the root guard before platform detection, so on this host you never see the "unsupported Linux distribution" error; `host_target=yes` requires root plus `/etc/openwrt_release` (24.10/25.x) or Debian/Ubuntu `/etc/os-release` with `apt-get`.
 - On Windows Git Bash, extensionless assets (`assets/rules/proxy-install-update-rules`, `assets/systemd/singbox-wait-wan`, `assets/luci/singbox-ctl`, `assets/init/sing-box.init`) may be checked out with CRLF; raw `dash -n` fails on them, so normalize with `tr -d '\r'` first (as `verify.sh` does). `install.sh` itself is LF.
 - ANSI color codes wrap the prefixes in stderr; assert on the message text (for example `未知模式`), not the raw first bytes.
 - The repo lives on a network share where `git` reports "dubious ownership"; the helper avoids `git` entirely for this reason.

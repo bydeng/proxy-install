@@ -1,9 +1,9 @@
 # Engine switch and honk
 
-The installer manages two mutually exclusive transparent-proxy engines: sing-box (TUN)
-and honk (eBPF, experimental). Installing honk or switching engines stops and disables
-the other engine while keeping its configuration, then verifies only the chosen engine
-is running.
+The installer manages three mutually exclusive transparent-proxy engines: sing-box (TUN),
+honk (eBPF, experimental), and mihomo (Clash.Meta TUN). Installing honk or switching
+engines stops and disables the other engines while keeping their configuration, then
+verifies only the chosen engine is running.
 
 ## Sub-features
 
@@ -16,7 +16,7 @@ is running.
 
 ## How to get to it (user POV)
 
-- Main menu: `sh install.sh` → `2` honk (install/update, switch to honk, status) or `3` switch engine.
+- Main menu: `sh install.sh` → `2` honk (install/update, switch to honk, status), `3` mihomo, or `4` switch engine.
 - sing-box menu: `9` switch to sing-box.
 - Non-interactive: `sh install.sh honk`, `sh install.sh switch-honk` (`use-honk`), `sh install.sh switch-singbox` (`use-singbox`).
 - Environment: `PROXY_INSTALL_SUBSCRIPTION_URL`, `PROXY_INSTALL_HONK_LAN_IFACE`, `PROXY_INSTALL_HONK_REPLACE_CONFIG=1`.
@@ -33,12 +33,12 @@ Preconditions:
 - **Doona admin reset.** After the install, check that `<data_dir>/state/honk.db*` (`/etc/honk/state` on OpenWrt, `/var/lib/honk/state` on Debian/Ubuntu) is absent so the first panel visit asks to create an administrator.
 - **Switch back to sing-box.** Run `sh install.sh switch-singbox`. Exit code `0`; `pidof sing-box` prints a PID; `pidof honk-core` is empty; `/etc/honk/config.dae` still exists; `/etc/singbox/config.json` passes `sing-box check`.
 - **Switch to honk.** Run `sh install.sh switch-honk`. Exit code `0`; `pidof honk-core` prints a PID; `pidof sing-box` is empty; doona panel still answers `200` on `http://127.0.0.1:9527/ui/`.
-- **Only one engine active.** After any switch, assert exactly one of `pidof sing-box` and `pidof honk-core` is non-empty.
+- **Only one engine active.** After any switch, assert exactly one of `pidof sing-box`, `pidof honk-core`, and `pidof mihomo` is non-empty.
 - **Proof.** Keep the command transcript and independent reads (`pidof` output, HTTP status, config hash before/after, file permissions, state db absence).
 
 ## Gotchas
 
-- Never run both engines: the script stops/disables the other engine before activating the target, and also disables `dae` on honk activation (honk and dae share the datapath).
+- Never run more than one engine: the script stops/disables the other engines before activating the target, and also disables `dae` on honk activation (honk and dae share the datapath).
 - `switch-honk` requires honk to be installed already (`/usr/bin/honk-core` and `/etc/honk/config.dae`); otherwise it exits with an instruction to run `sh install.sh honk` first.
 - Installing/updating honk removes doona `honk.db*`; switching engines does not clear the account.
 - `honk` needs kernel ≥ 6.12 and OpenWrt ≥ 25.12; lower versions exit with an explicit error.

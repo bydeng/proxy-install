@@ -1,6 +1,6 @@
 ---
 name: verify-proxy-install
-description: Drive and prove proxy-install, a root-run POSIX sh transparent-proxy installer (sing-box reF1nd / honk) for OpenWrt/ImmortalWrt 25.x, Debian, and Ubuntu. Use when verifying its CLI entry and guards locally, or, on a disposable Linux root target, install, subscription, engine-switch, and rule-update behavior.
+description: Drive and prove proxy-install, a root-run POSIX sh transparent-proxy installer (sing-box reF1nd / honk / mihomo) for OpenWrt/ImmortalWrt 24.10, 25.x, Debian, and Ubuntu. Use when verifying its CLI entry and guards locally, or, on a disposable Linux root target, install, subscription, engine-switch, mihomo, pi shortcut, and rule-update behavior.
 ---
 
 # Verify proxy-install
@@ -16,7 +16,7 @@ proxy-install target: `id -u` is non-zero and there is no `/etc/openwrt_release`
 system. Locally you can prove the real CLI entry (help, argument/mode validation, root
 guard, `PROXY_INSTALL_MODE` env handling) and the repo self-check/syntax contract. Full
 install, subscription, honk, and rule-update flows need a **disposable Linux target**
-(OpenWrt/ImmortalWrt 25.x or Debian/Ubuntu with systemd, root). Never run them on a real
+(OpenWrt/ImmortalWrt 24.10 or 25.x, or Debian/Ubuntu with systemd, root). Never run them on a real
 router, production host, or the network you depend on.
 
 ## Launch
@@ -99,6 +99,8 @@ sh install.sh switch-mihomo
 sh install.sh rules
 sh install.sh template-update
 sh install.sh yacd-update
+pi --help                     # after full/honk/mihomo installs the shortcut
+pi                            # opens the interactive menu (needs a TTY)
 ```
 
 Per-feature entry points and observable end states are in `features/`.

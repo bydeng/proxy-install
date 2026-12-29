@@ -60,3 +60,4 @@ behavior. It then uses exactly four H2 sections in this order.
 - [Engine switch and honk](./engine-switch-honk.md) covers `honk`, `switch-honk`, `switch-singbox`, and the interactive engine menu; Linux root target only.
 - [mihomo install, dashboard, and switch](./mihomo.md) covers `mihomo`, `switch-mihomo`, API password, dashboard selection, and config preservation; Linux root target only.
 - [GitHub proxy, rules, and template update](./github-proxy-rules-template.md) covers `proxy`, manual rule updates, and `template-update`; Linux root target only.
+- [`pi` shortcut and installed installer copy](./pi-shortcut.md) covers the post-install `pi` launcher, its installed copy, argument forwarding, and TTY guard; Linux root target only.
